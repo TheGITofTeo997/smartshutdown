@@ -401,7 +401,7 @@ Partial Friend NotInheritable Class SSMainForm
               format As New StringFormat With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center},
               font As New Font("Segoe UI", 24, FontStyle.Bold)
             g.FillEllipse(fill, 2, 2, 68, 68)
-            Dim letter = If(IsLocal(device), "W", If(device.ProfileId = DeviceCatalog.Debian, "D", "O"))
+            Dim letter = If(IsLocal(device), "W", If(device.ProfileId = DeviceCatalog.Asustor, "A", If(device.ProfileId = DeviceCatalog.Debian, "D", "O")))
             g.DrawString(letter, font, inkBrush, New RectangleF(0, 0, 72, 72), format)
         End Using
         Return bmp
@@ -468,14 +468,16 @@ Partial Friend NotInheritable Class SSMainForm
         Return panel
     End Function
 
-    Private Shared Function Row(panel As TableLayoutPanel, label As String, field As Control, Optional height As Integer = 41) As Integer
+    Private Shared Function Row(panel As TableLayoutPanel, label As String, field As Control, Optional height As Integer = 41, Optional uniform As Boolean = False) As Integer
         Dim index = panel.RowCount
         panel.RowCount += 1
-        panel.RowStyles.Add(New RowStyle(SizeType.Absolute, height))
-        panel.Controls.Add(Caption(label, 9.5F, Muted), 0, index)
+        panel.RowStyles.Add(If(uniform, New RowStyle(SizeType.AutoSize), New RowStyle(SizeType.Absolute, height)))
+        Dim title = Caption(label, 9.5F, Muted)
+        If uniform Then title.Margin = New Padding(0, 0, 0, 7)
+        panel.Controls.Add(title, 0, index)
         Dim surface As Control = If(TypeOf field Is TextBox, New DialogInputFrame(DirectCast(field, TextBox)), field)
         surface.Anchor = AnchorStyles.Left Or AnchorStyles.Right
-        surface.Margin = New Padding(0)
+        surface.Margin = If(uniform, New Padding(0, 0, 0, 7), New Padding(0))
         If label <> "" Then field.AccessibleName = label
         panel.Controls.Add(surface, 1, index)
         Return index
@@ -495,14 +497,14 @@ Partial Friend NotInheritable Class SSMainForm
         Return b
     End Function
 
-    Private Shared Sub Buttons(dialog As Form, fieldsPanel As TableLayoutPanel, save As Button)
+    Private Shared Sub Buttons(dialog As Form, fieldsPanel As TableLayoutPanel, save As Button, Optional uniform As Boolean = False)
         Dim cancel = DialogButton(L10n.T("Annulla", "Cancel"))
         cancel.DialogResult = DialogResult.Cancel
         Dim actions As New FlowLayoutPanel With {.FlowDirection = FlowDirection.RightToLeft, .WrapContents = False, .Height = 34}
         save.Margin = New Padding(0)
         actions.Controls.Add(save)
         actions.Controls.Add(cancel)
-        Row(fieldsPanel, "", actions, 50)
+        Row(fieldsPanel, "", actions, 50, uniform)
         dialog.AcceptButton = save
         dialog.CancelButton = cancel
     End Sub
@@ -531,27 +533,34 @@ Partial Friend NotInheritable Class SSMainForm
             Dim icons As New FlowLayoutPanel With {.Height = 34, .WrapContents = False}
             icons.Controls.Add(iconButton)
             icons.Controls.Add(clearIcon)
-            Row(panel, L10n.T("Tipo", "Type"), kind)
-            Row(panel, L10n.T("Nome", "Name"), name)
-            Dim addressRow = Row(panel, "Host / IP", address)
-            Dim portRow = Row(panel, L10n.T("Porta SSH", "SSH port"), port)
-            Dim userRow = Row(panel, L10n.T("Utente SSH", "SSH user"), user)
-            Row(panel, L10n.T("Icona", "Icon"), icons, 45)
+            Row(panel, L10n.T("Tipo", "Type"), kind, uniform:=True)
+            Row(panel, L10n.T("Nome", "Name"), name, uniform:=True)
+            Dim addressRow = Row(panel, "Host / IP", address, uniform:=True)
+            Dim portRow = Row(panel, L10n.T("Porta SSH", "SSH port"), port, uniform:=True)
+            Dim userRow = Row(panel, L10n.T("Utente SSH", "SSH user"), user, uniform:=True)
+            Row(panel, L10n.T("Icona", "Icon"), icons, uniform:=True)
             Dim updateMode As Action = Sub()
                                            Dim local = DirectCast(kind.SelectedItem, DeviceProfile).Id = DeviceCatalog.Windows
                                            panel.SuspendLayout()
                                            For Each fieldRow In {addressRow, portRow, userRow}
-                                               panel.RowStyles(fieldRow).Height = If(local, 0, dialog.LogicalToDeviceUnits(41))
                                                panel.GetControlFromPosition(0, fieldRow).Visible = Not local
                                                panel.GetControlFromPosition(1, fieldRow).Visible = Not local
                                            Next
-                                           Dim size = dialog.ClientSize
-                                           size.Height = dialog.LogicalToDeviceUnits(If(local, 239, 362))
-                                           dialog.ClientSize = size
                                            panel.ResumeLayout(True)
+                                           Dim size = dialog.ClientSize
+                                           size.Height = dialog.LogicalToDeviceUnits(If(local, 210, 334))
+                                           dialog.ClientSize = size
                                        End Sub
-            AddHandler kind.SelectedIndexChanged, Sub() updateMode()
-            updateMode()
+            Dim previousDefault As String = "root"
+            AddHandler kind.SelectedIndexChanged, Sub()
+                                                      If original Is Nothing Then
+                                                          Dim nextDefault = If(kind.SelectedItem.Id = DeviceCatalog.Asustor, "", "root")
+                                                          If user.Text = previousDefault Then user.Text = nextDefault
+                                                          previousDefault = nextDefault
+                                                      End If
+                                                      updateMode()
+                                                  End Sub
+            AddHandler dialog.Load, Sub() updateMode()
             AddHandler clearIcon.Click, Sub()
                                             draft.IconPng = Nothing
                                             iconButton.Text = L10n.T("Scegli icona…", "Choose icon…")
@@ -568,7 +577,7 @@ Partial Friend NotInheritable Class SSMainForm
                                              End Using
                                          End Sub
             Dim save = DialogButton(L10n.T("Salva", "Save"), True)
-            Buttons(dialog, panel, save)
+            Buttons(dialog, panel, save, uniform:=True)
             AddHandler save.Click, Sub()
                                        draft.ProfileId = DirectCast(kind.SelectedItem, DeviceProfile).Id
                                        draft.DisplayName = name.Text.Trim()

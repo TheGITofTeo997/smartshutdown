@@ -4,6 +4,8 @@ Imports System.Windows.Forms
 Friend Module Program
     <STAThread>
     Public Function Main(args As String()) As Integer
+        Dim helperResult = PortableUpdate.RunHelper(args)
+        If helperResult.HasValue Then Return helperResult.Value
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2)
         Application.EnableVisualStyles()
         Application.SetCompatibleTextRenderingDefault(False)
@@ -17,7 +19,10 @@ Friend Module Program
                 Return 1
             End Try
         End If
-        Application.Run(New SSMainForm(checkForUpdates:=True))
+        Using form As New SSMainForm(checkForUpdates:=Not PortableUpdate.IsUpdateRestart(args))
+            PortableUpdate.RegisterStarted(form, args)
+            Application.Run(form)
+        End Using
         Return 0
     End Function
 End Module

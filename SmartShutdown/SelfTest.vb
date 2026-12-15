@@ -23,9 +23,16 @@ Friend Module SelfTest
                                                      .UserName = "tester"}
             Check(FindProfile(deb.ProfileId).Commands.SequenceEqual({"poweroff"}), "Debian procedure")
             Check(FindProfile(router.ProfileId).Commands.SequenceEqual({"8", "/usr/local/etc/rc.halt"}), "OPNsense procedure")
+            Dim nas As New DeviceDefinition With {.DisplayName = "Test NAS", .ProfileId = DeviceCatalog.Asustor,
+                                                  .Host = "192.0.2.3", .UserName = "tester"}
+            Dim nasCommands = FindProfile(nas.ProfileId).Commands
+            Check(Not IsLocal(nas) AndAlso nasCommands.Count = 1 AndAlso
+                  nasCommands(0).Contains("exec /sbin/poweroff") AndAlso
+                  nasCommands(0).Contains("exec sudo -n /sbin/poweroff") AndAlso
+                  Not nasCommands(0).Contains(" -f"), "ADM native, noninteractive shutdown command")
             Dim secret = New StoredSecrets With {.PrivateKey = Encoding.UTF8.GetBytes("test-private-key-7462"), .Passphrase = "test-passphrase-8955"}
             deb.CredentialBlob = SettingsStore.Protect(deb.Id, secret)
-            config.Devices.AddRange({deb, router})
+            config.Devices.AddRange({deb, router, nas})
             store.Save(config)
             Dim json = File.ReadAllText(pathName)
             Check(Not json.Contains(secret.Passphrase) AndAlso Not json.Contains("test-private-key") AndAlso
@@ -69,6 +76,13 @@ Friend Module SelfTest
                 Check(Not cancelled AndAlso calls.Count = 0, "cancel before local")
             End Using
 
+            calls.Clear()
+            Dim failedNas = ShutdownSequence.RunAsync({local, nas}, Function(d, token)
+                                                                         calls.Add(d.ProfileId)
+                                                                         Return Task.FromResult(False)
+                                                                     End Function, stopLocal, CancellationToken.None).GetAwaiter().GetResult()
+            Check(Not failedNas AndAlso calls.SequenceEqual({DeviceCatalog.Asustor}), "unverified ADM shutdown keeps local PC on")
+            Check(store.Load().Devices.Any(Function(d) d.ProfileId = DeviceCatalog.Asustor), "ADM preset round trip")
             CheckProgress(deb, router, local)
 
             ' Construct and lay out the real product window using only the isolated fixture.

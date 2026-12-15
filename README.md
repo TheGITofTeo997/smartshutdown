@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">SmartShutdown</h1>
-<p align="center">Shut down your Linux hosts, OPNsense appliances, and Windows PC from one portable Windows app.</p>
+<p align="center">Shut down your Linux hosts, OPNsense appliances, ASUSTOR NAS, and Windows PC from one portable Windows app.</p>
 
 [Downloads](https://github.com/TheGITofTeo997/smartshutdown/releases) · [Quick start](#quick-start) · [Security](SECURITY.md)
 
@@ -28,7 +28,7 @@
 
 ## Updates
 
-At startup, SmartShutdown checks this repository for a newer stable release. You can also check from **Updates** in the footer. If an update is available, approve the prompt and choose where to save the new portable EXE. The app verifies the download against the SHA-256 digest published by GitHub; it never replaces or runs the EXE automatically. Close the current app before switching to the new executable. Your saved devices and credentials stay in place.
+At startup, SmartShutdown checks this repository for a newer stable release. You can also check from **Updates** in the footer. If an update is available, approve the prompt to download it. SmartShutdown checks the SHA-256 digest published by GitHub, closes, and reopens from the same writable local folder. It keeps the old executable until the new window opens and attempts to restore it if startup fails. Your saved devices and credentials stay in place. If you are updating from 2.1.1 or earlier, replace the EXE manually once to get the new updater.
 
 ## Device profiles
 
@@ -36,9 +36,12 @@ At startup, SmartShutdown checks this repository for a newer stable release. You
 | --- | --- | --- |
 | Debian | Remote, over SSH | Requests a graceful system power-off. |
 | OPNsense | Remote, over SSH | Runs the appliance shutdown procedure. |
+| ASUSTOR ADM | Remote, over SSH | Requests normal power-off with `/sbin/poweroff`; non-root accounts must be allowed to run `sudo -n /sbin/poweroff`. |
 | Windows (This PC) | Local | Shuts down the Windows PC running SmartShutdown. |
 
 Remote accounts need permission to shut down their device. Configure that on the host. SmartShutdown does not grant remote privileges or install an agent.
+
+For ASUSTOR ADM, [set up SSH key access](https://www.asustor.com/en-gb/online/College_topic?topic=124) and pin the server fingerprint before using the preset. The NAS must expose `/sbin/poweroff` and permit the SSH account to request it without a password prompt. Do not grant general passwordless sudo just for this preset. Firmware and account policies vary; try the NAS alone before including it in a sequence with This PC.
 
 ## Device reachability
 
