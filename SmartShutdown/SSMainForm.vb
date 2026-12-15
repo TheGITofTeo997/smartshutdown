@@ -145,7 +145,6 @@ Partial Friend NotInheritable Class SSMainForm
                                     args.Cancel = True
                                     AppendLog("Annulla e attendi la fine del controllo prima di chiudere.", LogLevel.Warning)
                                 End Sub
-        DeviceReorder.BindList(_cards, AddressOf MoveDevice)
         RenderCards()
         BeginThemeTracking()
         BeginPresenceTracking()
@@ -245,7 +244,7 @@ Partial Friend NotInheritable Class SSMainForm
         card.SetContent(IconImage(device), device.DisplayName, endpoint, badge, IsLocal(device) OrElse device.CredentialBlob IsNot Nothing)
         tip.SetToolTip(card, device.DisplayName & Environment.NewLine & endpoint)
 
-        Dim pick As New CheckBox With {.Text = "", .UseVisualStyleBackColor = False, .BackColor = Color.Transparent, .ForeColor = Ink, .AutoSize = False, .Anchor = AnchorStyles.Left,
+        Dim pick As New GlassCheckBox With {.Text = "", .UseVisualStyleBackColor = False, .BackColor = Color.Transparent, .ForeColor = Ink, .AutoSize = False, .Anchor = AnchorStyles.Left,
                                        .Size = New Size(LogicalToDeviceUnits(16), LogicalToDeviceUnits(19)), .Margin = New Padding(4, 0, 0, 0),
                                        .Checked = _selection.Contains(device.Id), .AccessibleName = "Includi " & device.DisplayName}
         card.SetSelected(pick.Checked)
@@ -279,13 +278,13 @@ Partial Friend NotInheritable Class SSMainForm
         For i = 0 To 2
             tools.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F / 3.0F))
         Next
-        Dim remove = MakeButton("×")
-        Dim edit = MakeButton("✎")
-        Dim ssh = MakeButton("🔑")
+        Dim remove As New CardActionButton(CardActionKind.Remove)
+        Dim edit As New CardActionButton(CardActionKind.Edit)
+        Dim ssh As New CardActionButton(CardActionKind.Ssh)
         For Each entry In {remove, edit, ssh}
             entry.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
             entry.Height = LogicalToDeviceUnits(21)
-            entry.Font = New Font("Segoe UI", 9.0F)
+
             entry.Margin = New Padding(2, 0, 0, 0)
         Next
         remove.AccessibleName = "Elimina " & device.DisplayName

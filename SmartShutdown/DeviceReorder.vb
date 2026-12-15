@@ -1,35 +1,89 @@
 Imports System.Drawing
 Imports System.Drawing.Imaging
 Imports System.Linq
-Imports System.Runtime.InteropServices
 Imports System.Windows.Forms
 
 Friend Module DeviceReorder
-    Private Const FormatKey As String = "SmartShutdown.DeviceReorder.v1"
-
-    Public Sub BindList(list As FlowLayoutPanel, move As Action(Of Guid, Guid?, Boolean))
-        BindDrop(list, list, move)
-    End Sub
-
     Public Sub BindCard(card As Control, handle As Control, list As FlowLayoutPanel, move As Action(Of Guid, Guid?, Boolean))
-        BindTree(card, list, move)
-        Dim origin As Point? = Nothing
+        Dim start As Point? = Nothing
+        Dim offset As Point
+        Dim preview As CardPreview = Nothing
+        Dim scrollTimer As New Timer With {.Interval = 45}
+        Dim reset As Action = Sub()
+                                  start = Nothing
+                                  scrollTimer.Stop()
+                                  If preview IsNot Nothing Then
+                                      preview.Dispose()
+                                      preview = Nothing
+                                  End If
+                                  If handle.Capture Then handle.Capture = False
+                              End Sub
+
+        AddHandler card.Disposed, Sub()
+                                      reset()
+                                      scrollTimer.Dispose()
+                                  End Sub
+        AddHandler scrollTimer.Tick, Sub()
+                                         If preview Is Nothing Then Return
+                                         Dim p = list.PointToClient(Cursor.Position)
+                                         If Not list.ClientRectangle.Contains(p) Then Return
+                                         Dim edge = list.LogicalToDeviceUnits(24)
+                                         Dim direction = If(p.Y < edge, -1, If(p.Y >= list.ClientSize.Height - edge, 1, 0))
+                                         If direction <> 0 Then
+                                             list.AutoScrollPosition = New Point(0, Math.Max(0, -list.AutoScrollPosition.Y + direction * list.LogicalToDeviceUnits(12)))
+                                         End If
+                                     End Sub
         AddHandler handle.MouseDown, Sub(sender, e)
-                                         If e.Button = MouseButtons.Left Then origin = e.Location
+                                         If e.Button <> MouseButtons.Left OrElse Not TypeOf card.Tag Is Guid Then Return
+                                         handle.Focus()
+                                         Dim screenPoint = handle.PointToScreen(e.Location)
+                                         start = screenPoint
+                                         offset = card.PointToClient(screenPoint)
+                                         handle.Capture = True
                                      End Sub
-        AddHandler handle.MouseUp, Sub() origin = Nothing
+        AddHandler handle.MouseCaptureChanged, Sub()
+                                                  If Not handle.Capture Then reset()
+                                              End Sub
         AddHandler handle.MouseMove, Sub(sender, e)
-                                         If Not origin.HasValue OrElse e.Button <> MouseButtons.Left Then Return
-                                         Dim drag = SystemInformation.DragSize
-                                         If Math.Abs(e.X - origin.Value.X) < Math.Max(1, drag.Width \ 2) AndAlso
-                                             Math.Abs(e.Y - origin.Value.Y) < Math.Max(1, drag.Height \ 2) Then Return
-                                         origin = Nothing
-                                         If Not TypeOf card.Tag Is Guid Then Return
-                                         Dim data As New DataObject()
-                                         data.SetData(FormatKey, False, CStr(card.Tag.ToString()))
-                                         StartDrag(card, handle, data, e.Location)
+                                         If Not start.HasValue OrElse e.Button <> MouseButtons.Left Then Return
+                                         Dim p = handle.PointToScreen(e.Location)
+                                         If preview Is Nothing Then
+                                             Dim threshold = SystemInformation.DragSize
+                                             If Math.Abs(p.X - start.Value.X) < Math.Max(1, threshold.Width \ 2) AndAlso
+                                                Math.Abs(p.Y - start.Value.Y) < Math.Max(1, threshold.Height \ 2) Then Return
+                                             Dim owner = card.FindForm()
+                                             If owner Is Nothing Then Return
+                                             Dim snapshot As New Bitmap(card.Width, card.Height, PixelFormat.Format24bppRgb)
+                                             Try
+                                                 DirectCast(card, GlassCard).SetSpotlight(Nothing)
+                                                 card.DrawToBitmap(snapshot, New Rectangle(Point.Empty, card.Size))
+                                                 preview = New CardPreview(snapshot, p - New Size(offset))
+                                                 preview.Show(owner)
+                                                 scrollTimer.Start()
+                                             Catch
+                                                 snapshot.Dispose()
+                                                 reset()
+                                                 Throw
+                                             End Try
+                                         End If
+                                         preview.Location = p - New Size(offset)
                                      End Sub
+        AddHandler handle.MouseUp, Sub(sender, e)
+                                       If e.Button <> MouseButtons.Left Then Return
+                                       Dim dropped = preview IsNot Nothing
+                                       Dim p = list.PointToClient(handle.PointToScreen(e.Location))
+                                       reset()
+                                       If dropped AndAlso list.ClientRectangle.Contains(p) Then
+                                           DropCard(list, p, DirectCast(card.Tag, Guid), move)
+                                       End If
+                                   End Sub
         AddHandler handle.KeyDown, Sub(sender, e)
+                                       If e.KeyCode = Keys.Escape AndAlso start.HasValue Then
+                                           reset()
+                                           e.Handled = True
+                                           e.SuppressKeyPress = True
+                                           Return
+                                       End If
                                        If e.KeyCode <> Keys.Left AndAlso e.KeyCode <> Keys.Right AndAlso
                                           e.KeyCode <> Keys.Up AndAlso e.KeyCode <> Keys.Down Then Return
                                        If Not TypeOf card.Tag Is Guid Then Return
@@ -39,88 +93,71 @@ Friend Module DeviceReorder
                                        e.Handled = True
                                        e.SuppressKeyPress = True
                                        If nextIndex >= 0 AndAlso nextIndex < cards.Count Then
+                                           reset()
                                            move(DirectCast(card.Tag, Guid), DirectCast(cards(nextIndex).Tag, Guid), after)
                                        End If
                                    End Sub
     End Sub
 
-    Private Sub StartDrag(card As Control, handle As Control, data As DataObject, pointer As Point)
-        Dim cardPoint = card.PointToClient(handle.PointToScreen(pointer))
-        Using preview = CaptureDragPreview(card)
-            If preview Is Nothing Then
-                handle.DoDragDrop(data, DragDropEffects.Move)
-                Return
-            End If
-
-            Dim hotspot As New Point(Math.Clamp(cardPoint.X, 0, preview.Width - 1),
-                                     Math.Clamp(cardPoint.Y, 0, preview.Height - 1))
-            handle.DoDragDrop(data, DragDropEffects.Move, preview, hotspot, False)
-        End Using
-    End Sub
-
-    Private Function CaptureDragPreview(card As Control) As Bitmap
-        If card.Width <= 0 OrElse card.Height <= 0 Then Return Nothing
-        Dim preview As Bitmap = Nothing
-        Try
-            ' Native control rendering can leave the alpha bytes unset. Capture RGB first,
-            ' then copy to straight-alpha ARGB for the WinForms drag-image API.
-            Using snapshot As New Bitmap(card.Width, card.Height, PixelFormat.Format24bppRgb)
-                card.DrawToBitmap(snapshot, New Rectangle(Point.Empty, snapshot.Size))
-                preview = New Bitmap(snapshot.Width, snapshot.Height, PixelFormat.Format32bppArgb)
-                Using surface = Graphics.FromImage(preview)
-                    surface.DrawImageUnscaled(snapshot, Point.Empty)
-                End Using
-            End Using
-            Return preview
-        Catch ex As Exception When TypeOf ex Is ArgumentException OrElse TypeOf ex Is InvalidOperationException OrElse
-                                   TypeOf ex Is ExternalException OrElse TypeOf ex Is OutOfMemoryException
-            preview?.Dispose()
-            Return Nothing
-        End Try
-    End Function
-
-    Private Sub BindTree(control As Control, list As FlowLayoutPanel, move As Action(Of Guid, Guid?, Boolean))
-        BindDrop(control, list, move)
-        For Each child As Control In control.Controls
-            BindTree(child, list, move)
+    Private Sub DropCard(list As FlowLayoutPanel, point As Point, source As Guid, move As Action(Of Guid, Guid?, Boolean))
+        Dim target As Guid? = Nothing
+        Dim after = True
+        Dim closest = Integer.MaxValue
+        For Each card As Control In list.Controls
+            If Not TypeOf card.Tag Is Guid OrElse Not card.Visible Then Continue For
+            Dim bounds = card.Bounds
+            Dim gap = list.LogicalToDeviceUnits(5)
+            If point.Y < bounds.Top - gap OrElse point.Y > bounds.Bottom + gap Then Continue For
+            Dim distance = Math.Max(0, Math.Max(bounds.Left - point.X, point.X - bounds.Right))
+            If distance >= closest Then Continue For
+            closest = distance
+            target = DirectCast(card.Tag, Guid)
+            after = point.X >= bounds.Left + bounds.Width \ 2
         Next
+        If Not target.HasValue OrElse target.Value <> source Then move(source, target, after)
     End Sub
 
-    Private Sub BindDrop(control As Control, list As FlowLayoutPanel, move As Action(Of Guid, Guid?, Boolean))
-        control.AllowDrop = True
-        AddHandler control.DragEnter, Sub(sender, e) UpdateEffect(e)
-        AddHandler control.DragOver, Sub(sender, e) UpdateEffect(e)
-        AddHandler control.DragDrop, Sub(sender, e)
-                                         Dim source As Guid
-                                         If Not TrySource(e, source) Then Return
-                                         Dim point = list.PointToClient(New Point(e.X, e.Y))
-                                         Dim target As Guid? = Nothing
-                                         Dim after = True
-                                         Dim closest = Integer.MaxValue
-                                         For Each card As Control In list.Controls
-                                             If Not TypeOf card.Tag Is Guid OrElse Not card.Visible Then Continue For
-                                             Dim bounds = card.Bounds
-                                             If point.Y < bounds.Top - 5 OrElse point.Y > bounds.Bottom + 5 Then Continue For
-                                             Dim distance = Math.Max(0, Math.Max(bounds.Left - point.X, point.X - bounds.Right))
-                                             If distance >= closest Then Continue For
-                                             closest = distance
-                                             target = DirectCast(card.Tag, Guid)
-                                             after = point.X >= bounds.Left + bounds.Width \ 2
-                                         Next
-                                         If Not target.HasValue OrElse target.Value <> source Then move(source, target, after)
-                                     End Sub
-    End Sub
+    Private NotInheritable Class CardPreview
+        Inherits Form
 
-    Private Sub UpdateEffect(e As DragEventArgs)
-        Dim ignored As Guid
-        e.Effect = If(TrySource(e, ignored), DragDropEffects.Move, DragDropEffects.None)
-    End Sub
+        Private ReadOnly _image As Bitmap
 
-    Private Function TrySource(e As DragEventArgs, ByRef id As Guid) As Boolean
-        If e.Data Is Nothing OrElse Not e.Data.GetDataPresent(FormatKey, False) OrElse
-            (e.AllowedEffect And DragDropEffects.Move) = DragDropEffects.None Then Return False
-        Return Guid.TryParse(TryCast(e.Data.GetData(FormatKey, False), String), id)
-    End Function
+        Public Sub New(image As Bitmap, initialLocation As Point)
+            _image = image
+            Name = "DragCardPreview"
+            FormBorderStyle = FormBorderStyle.None
+            ShowInTaskbar = False
+            StartPosition = FormStartPosition.Manual
+            AutoScaleMode = AutoScaleMode.None
+            ClientSize = image.Size
+            Location = initialLocation
+            Opacity = 0.9
+            DoubleBuffered = True
+        End Sub
+
+        Protected Overrides ReadOnly Property ShowWithoutActivation As Boolean
+            Get
+                Return True
+            End Get
+        End Property
+
+        Protected Overrides ReadOnly Property CreateParams As CreateParams
+            Get
+                Dim cp = MyBase.CreateParams
+                cp.ExStyle = cp.ExStyle Or &H8000080 Or &H20
+                Return cp
+            End Get
+        End Property
+
+        Protected Overrides Sub OnPaint(e As PaintEventArgs)
+            e.Graphics.DrawImageUnscaled(_image, Point.Empty)
+        End Sub
+
+        Protected Overrides Sub Dispose(disposing As Boolean)
+            If disposing Then _image.Dispose()
+            MyBase.Dispose(disposing)
+        End Sub
+    End Class
 
     Public Function Reordered(devices As IEnumerable(Of DeviceDefinition), source As Guid, target As Guid?, after As Boolean) As List(Of DeviceDefinition)
         Dim items = devices.ToList()

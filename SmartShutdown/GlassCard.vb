@@ -132,7 +132,7 @@ Friend NotInheritable Class GlassCard
         Dim status = If(value = DevicePresence.Online, "Online", If(value = DevicePresence.Offline, "Non raggiungibile", "In verifica"))
         AccessibleDescription = _endpoint & ". " & _badge & ". " & status
         If value = DevicePresence.Offline Then SetSpotlight(Nothing)
-        Invalidate()
+        InvalidateGlass()
     End Sub
 
     Friend Sub PulsePresence(value As Single)
@@ -213,7 +213,7 @@ Friend NotInheritable Class GlassCard
             (location.HasValue AndAlso Not ClientRectangle.Contains(location.Value)) Then location = Nothing
         If Nullable.Equals(_spotlight, location) Then Return
         _spotlight = location
-        Invalidate()
+        InvalidateGlass()
     End Sub
 
     Protected Overrides Sub OnEnabledChanged(e As EventArgs)
@@ -221,15 +221,37 @@ Friend NotInheritable Class GlassCard
         If Not Enabled Then SetSpotlight(Nothing)
     End Sub
 
+    Private Sub InvalidateGlass()
+        Invalidate()
+        For Each child As Control In Controls
+            If TypeOf child Is ReorderGrip OrElse TypeOf child Is GlassCheckBox Then child.Invalidate()
+        Next
+    End Sub
+
+    Friend Sub PaintChildBackdrop(g As Graphics, location As Point)
+        Dim state = g.Save()
+        Try
+            g.TranslateTransform(-location.X, -location.Y)
+            PaintBackdrop(g)
+        Finally
+            g.Restore(state)
+        End Try
+    End Sub
+
     Protected Overrides Sub OnPaintBackground(e As PaintEventArgs)
-        MyBase.OnPaintBackground(e)
+        PaintBackdrop(e.Graphics)
+    End Sub
+
+    Private Sub PaintBackdrop(g As Graphics)
+        Using surrounding As New SolidBrush(If(Parent Is Nothing, SystemColors.Control, Parent.BackColor))
+            g.FillRectangle(surrounding, ClientRectangle)
+        End Using
         If ClientSize.Width < 2 OrElse ClientSize.Height < 2 Then Return
         If SystemInformation.HighContrast Then
-            e.Graphics.FillRectangle(SystemBrushes.ControlDarkDark, ClientRectangle)
-            e.Graphics.DrawRectangle(SystemPens.Highlight, 0, 0, Width - 1, Height - 1)
+            g.FillRectangle(SystemBrushes.ControlDarkDark, ClientRectangle)
+            g.DrawRectangle(SystemPens.Highlight, 0, 0, Width - 1, Height - 1)
             Return
         End If
-        Dim g = e.Graphics
         Dim state = g.Save()
         Try
             g.SmoothingMode = SmoothingMode.AntiAlias
@@ -284,33 +306,132 @@ Friend NotInheritable Class GlassCard
 End Class
 
 Friend NotInheritable Class ReorderGrip
-    Inherits Button
+    Inherits Control
 
     Public Sub New()
-        FlatStyle = FlatStyle.Flat
-        UseVisualStyleBackColor = False
-        FlatAppearance.BorderSize = 0
-        FlatAppearance.MouseDownBackColor = Color.Transparent
-        FlatAppearance.MouseOverBackColor = Color.Transparent
-        BackColor = Color.Transparent
+        SetStyle(ControlStyles.UserPaint Or ControlStyles.Selectable Or ControlStyles.AllPaintingInWmPaint Or
+                 ControlStyles.OptimizedDoubleBuffer Or ControlStyles.Opaque, True)
+        TabStop = True
+        AccessibleRole = AccessibleRole.Grip
+    End Sub
+
+    Protected Overrides Function IsInputKey(keyData As Keys) As Boolean
+        Select Case keyData And Keys.KeyCode
+            Case Keys.Left, Keys.Right, Keys.Up, Keys.Down, Keys.Escape
+                Return True
+        End Select
+        Return MyBase.IsInputKey(keyData)
+    End Function
+
+    Protected Overrides Sub OnGotFocus(e As EventArgs)
+        MyBase.OnGotFocus(e)
+        Invalidate()
+    End Sub
+
+    Protected Overrides Sub OnLostFocus(e As EventArgs)
+        MyBase.OnLostFocus(e)
+        Invalidate()
     End Sub
 
     Protected Overrides Sub OnPaint(e As PaintEventArgs)
-        Dim eGraphics = e.Graphics
-        eGraphics.SmoothingMode = SmoothingMode.AntiAlias
+        DirectCast(Parent, GlassCard).PaintChildBackdrop(e.Graphics, Location)
+        Dim g = e.Graphics
+        g.SmoothingMode = SmoothingMode.AntiAlias
         Dim x = ClientSize.Width \ 2
         Dim y = ClientSize.Height \ 2
-        Using pen As New Pen(ForeColor, Math.Max(1.0F, CSng(LogicalToDeviceUnits(1)))) With {
+        Using pen As New Pen(ForeColor, Math.Max(1.35F, CSng(LogicalToDeviceUnits(1)))) With {
             .StartCap = LineCap.Round, .EndCap = LineCap.Round
         }
             For i = -1 To 1
                 Dim dy = LogicalToDeviceUnits(4) * i
-                eGraphics.DrawLine(pen, x - LogicalToDeviceUnits(5), y + dy, x + LogicalToDeviceUnits(5), y + dy)
+                g.DrawLine(pen, x - LogicalToDeviceUnits(5), y + dy, x + LogicalToDeviceUnits(5), y + dy)
             Next
         End Using
         If Focused AndAlso ShowFocusCues Then
             Dim area = Rectangle.Inflate(ClientRectangle, -2, -2)
-            If area.Width > 0 AndAlso area.Height > 0 Then ControlPaint.DrawFocusRectangle(eGraphics, area)
+            If area.Width > 0 AndAlso area.Height > 0 Then ControlPaint.DrawFocusRectangle(g, area)
         End If
+    End Sub
+End Class
+
+Friend NotInheritable Class GlassCheckBox
+    Inherits CheckBox
+
+    Public Sub New()
+        SetStyle(ControlStyles.UserPaint Or ControlStyles.AllPaintingInWmPaint Or
+                 ControlStyles.OptimizedDoubleBuffer Or ControlStyles.Opaque, True)
+    End Sub
+
+    Protected Overrides Sub OnPaint(e As PaintEventArgs)
+        DirectCast(Parent, GlassCard).PaintChildBackdrop(e.Graphics, Location)
+        Dim d = Math.Min(Width - 2, Math.Min(Height - 2, LogicalToDeviceUnits(13)))
+        If d < 4 Then Return
+        Dim rect As New Rectangle((Width - d) \ 2, (Height - d) \ 2, d, d)
+        Dim ink = If(Enabled, ForeColor, SystemColors.GrayText)
+        Dim g = e.Graphics
+        g.SmoothingMode = SmoothingMode.AntiAlias
+        Using border As New Pen(ink, 1)
+            g.DrawRectangle(border, rect)
+        End Using
+        If Checked Then
+            Using stroke As New Pen(ink, Math.Max(1.4F, CSng(LogicalToDeviceUnits(1)))) With {.LineJoin = LineJoin.Round}
+                g.DrawLines(stroke, {New PointF(rect.Left + d * 0.21F, rect.Top + d * 0.52F),
+                                     New PointF(rect.Left + d * 0.43F, rect.Top + d * 0.73F),
+                                     New PointF(rect.Left + d * 0.82F, rect.Top + d * 0.28F)})
+            End Using
+        End If
+        If Focused AndAlso ShowFocusCues Then ControlPaint.DrawFocusRectangle(g, ClientRectangle)
+    End Sub
+End Class
+
+Friend Enum CardActionKind
+    Remove
+    Edit
+    Ssh
+End Enum
+
+Friend NotInheritable Class CardActionButton
+    Inherits Button
+
+    Private ReadOnly _kind As CardActionKind
+
+    Public Sub New(kind As CardActionKind)
+        _kind = kind
+        FlatStyle = FlatStyle.Flat
+        UseVisualStyleBackColor = False
+        Cursor = Cursors.Hand
+        SetStyle(ControlStyles.OptimizedDoubleBuffer, True)
+    End Sub
+
+    Protected Overrides Sub OnPaint(e As PaintEventArgs)
+        MyBase.OnPaint(e)
+        Dim g = e.Graphics
+        Dim state = g.Save()
+        Try
+            Dim d As Single = Math.Min(LogicalToDeviceUnits(15), Math.Min(ClientSize.Width, ClientSize.Height) - LogicalToDeviceUnits(5))
+            If d < 4 Then Return
+            g.TranslateTransform((ClientSize.Width - d) / 2.0F, (ClientSize.Height - d) / 2.0F)
+            g.ScaleTransform(d / 16.0F, d / 16.0F)
+            g.SmoothingMode = SmoothingMode.AntiAlias
+            Using p As New Pen(If(Enabled, ForeColor, SystemColors.GrayText), 1.6F) With {
+                .StartCap = LineCap.Round, .EndCap = LineCap.Round, .LineJoin = LineJoin.Round
+            }
+                Select Case _kind
+                    Case CardActionKind.Remove
+                        g.DrawLine(p, 4, 4, 12, 12)
+                        g.DrawLine(p, 4, 12, 12, 4)
+                    Case CardActionKind.Edit
+                        g.DrawPolygon(p, {New Point(2, 14), New Point(3, 10), New Point(11, 2),
+                                          New Point(14, 5), New Point(6, 13)})
+                        g.DrawLine(p, 9, 4, 12, 7)
+                    Case CardActionKind.Ssh
+                        g.DrawEllipse(p, 8, 2, 6, 6)
+                        g.DrawLines(p, {New Point(9, 7), New Point(2, 14), New Point(5, 14),
+                                        New Point(8, 11), New Point(8, 9)})
+                End Select
+            End Using
+        Finally
+            g.Restore(state)
+        End Try
     End Sub
 End Class

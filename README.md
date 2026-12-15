@@ -8,7 +8,7 @@
 [Downloads](https://github.com/TheGITofTeo997/smartshutdown/releases) · [Quick start](#quick-start) · [Security](SECURITY.md)
 
 <p align="center">
-  <img src="docs/images/dashboard.png" alt="SmartShutdown dashboard with a pointer-following highlight on an example Debian device card" width="900">
+  <img src="docs/images/dashboard.png" alt="SmartShutdown dashboard in the dark theme with three example devices" width="900">
 </p>
 
 <details><summary>Light theme preview</summary><img src="docs/images/dashboard-light.png" alt="SmartShutdown dashboard in the light theme" width="900"></details>
