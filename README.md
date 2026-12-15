@@ -8,7 +8,7 @@
 [Downloads](https://github.com/TheGITofTeo997/smartshutdown/releases) · [Quick start](#quick-start) · [Security](SECURITY.md)
 
 <p align="center">
-  <img src="docs/images/dashboard.png" alt="SmartShutdown dashboard with example device cards for Windows, Debian and OPNsense" width="900">
+  <img src="docs/images/dashboard.png" alt="SmartShutdown dashboard with a pointer-following highlight on an example Debian device card" width="900">
 </p>
 
 ## Quick start
@@ -16,7 +16,7 @@
 1. Download the portable Windows x64 ZIP from **Releases**, extract it, and run `SmartShutdown.exe`. No installer or separate .NET runtime is required. The executable is unsigned.
 2. Select **Add** and choose a profile. Windows (This PC) needs only a name and an optional icon; SSH fields are shown only for remote devices. Use the pencil to change details or choose a custom icon.
 3. On each remote device card, open the key menu. Import its SSH private key, enter its passphrase if needed, and verify the server's SHA-256 fingerprint. The detect button retrieves the fingerprint without logging in; compare it with a trusted source before accepting it.
-4. Select the devices you want to shut down, review the confirmation, and start. Nothing is selected by default. The fixed-size window keeps a scrollable device list for larger fleets.
+4. Select the devices you want to shut down, review the confirmation, and start. Nothing is selected by default. The fixed-size window keeps a scrollable device list for larger fleets. Cards have a subtle pointer-following glass highlight.
 
 <img src="docs/images/add-device.png" alt="Add device dialog showing the device profile and SSH settings" width="510">
 

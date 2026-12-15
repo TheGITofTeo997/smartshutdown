@@ -170,7 +170,10 @@ Friend NotInheritable Class SSMainForm
         Dim b As New Button With {.Text = value, .FlatStyle = FlatStyle.Flat, .BackColor = If(primary, Accent, Color.FromArgb(39, 55, 70)),
                                   .ForeColor = If(primary, Bg, Ink), .UseVisualStyleBackColor = False,
                                   .AutoSize = False, .Height = 34, .Width = 100, .Cursor = Cursors.Hand}
-        b.FlatAppearance.BorderSize = 0
+        b.FlatAppearance.BorderSize = If(primary, 0, 1)
+        b.FlatAppearance.BorderColor = Color.FromArgb(72, 101, 112)
+        b.FlatAppearance.MouseOverBackColor = If(primary, Color.FromArgb(140, 242, 211), Color.FromArgb(53, 78, 91))
+        b.FlatAppearance.MouseDownBackColor = If(primary, Color.FromArgb(78, 192, 166), Color.FromArgb(28, 50, 62))
         Return b
     End Function
 
@@ -209,8 +212,8 @@ Friend NotInheritable Class SSMainForm
     End Sub
 
     Private Function BuildCard(device As DeviceDefinition) As Control
-        Dim card As New TableLayoutPanel With {
-            .BackColor = Color.FromArgb(32, 48, 57), .Height = LogicalToDeviceUnits(111), .Width = LogicalToDeviceUnits(370),
+        Dim card As New GlassCard With {
+            .Height = LogicalToDeviceUnits(111), .Width = LogicalToDeviceUnits(370),
             .Margin = New Padding(0, 0, LogicalToDeviceUnits(9), LogicalToDeviceUnits(9)),
             .Padding = New Padding(LogicalToDeviceUnits(9), LogicalToDeviceUnits(7), LogicalToDeviceUnits(8), LogicalToDeviceUnits(5)),
             .AccessibleName = device.DisplayName, .ColumnCount = 3, .RowCount = 4
@@ -231,12 +234,14 @@ Friend NotInheritable Class SSMainForm
         AddHandler card.Disposed, Sub() tip.Dispose()
         Dim label = Caption(device.DisplayName, 11.5F, Ink)
         label.Font = New Font("Segoe UI", 11.5F, FontStyle.Bold)
+        label.BackColor = Color.Transparent
         tip.SetToolTip(label, device.DisplayName)
         card.Controls.Add(label, 1, 0)
 
         Dim profile = FindProfile(device.ProfileId)
         Dim endpoint = If(IsLocal(device), "Windows · PC locale", $"{profile.Label}  ·  {device.UserName}@{device.Host}:{device.Port}")
         Dim description = Caption(endpoint, 9.0F, Muted)
+        description.BackColor = Color.Transparent
         card.Controls.Add(description, 1, 1)
         card.SetColumnSpan(description, 2)
         tip.SetToolTip(description, endpoint)
@@ -245,13 +250,16 @@ Friend NotInheritable Class SSMainForm
                           If(device.CredentialBlob Is Nothing, "Importa la chiave SSH",
                              If(device.HostKeyFingerprint = "", "Verifica l’impronta SSH", "SSH configurato")))
         Dim badge = Caption(badgeText, 8.5F, If(IsLocal(device) OrElse device.CredentialBlob IsNot Nothing, Accent, Muted))
+        badge.BackColor = Color.Transparent
         card.Controls.Add(badge, 1, 2)
         card.SetColumnSpan(badge, 2)
         tip.SetToolTip(badge, badgeText)
 
-        Dim pick As New CheckBox With {.Text = "Includi", .ForeColor = Ink, .AutoSize = True, .Margin = New Padding(4, 0, 0, 0),
+        Dim pick As New CheckBox With {.Text = "Includi", .UseVisualStyleBackColor = False, .BackColor = Color.Transparent, .ForeColor = Ink, .AutoSize = True, .Margin = New Padding(4, 0, 0, 0),
                                        .Checked = _selection.Contains(device.Id), .AccessibleName = "Includi " & device.DisplayName}
+        card.SetSelected(pick.Checked)
         AddHandler pick.CheckedChanged, Sub()
+                                            card.SetSelected(pick.Checked)
                                             If pick.Checked Then
                                                 _selection.Add(device.Id)
                                             Else
@@ -262,7 +270,7 @@ Friend NotInheritable Class SSMainForm
         card.Controls.Add(pick, 0, 3)
         card.SetColumnSpan(pick, 3)
 
-        Dim tools As New TableLayoutPanel With {.Dock = DockStyle.Fill, .Margin = New Padding(0), .ColumnCount = 3, .RowCount = 1}
+        Dim tools As New TableLayoutPanel With {.Dock = DockStyle.Fill, .BackColor = Color.Transparent, .Margin = New Padding(0), .ColumnCount = 3, .RowCount = 1}
         For i = 0 To 2
             tools.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F / 3.0F))
         Next
@@ -286,6 +294,7 @@ Friend NotInheritable Class SSMainForm
         tools.Controls.Add(edit, 1, 0)
         tools.Controls.Add(remove, 2, 0)
         card.Controls.Add(tools, 2, 0)
+        card.ConnectHover()
         Return card
     End Function
 
