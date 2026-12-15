@@ -14,11 +14,13 @@
 ## Quick start
 
 1. Download the portable Windows x64 ZIP from **Releases**, extract it, and run `SmartShutdown.exe`. No installer or separate .NET runtime is required. The executable is unsigned.
-2. Select **Add**, choose a device profile, and enter a name and, for remote devices, the SSH address, port and account. Use the pencil to change details or choose a custom icon.
+2. Select **Add** and choose a profile. Windows (This PC) needs only a name and an optional icon; SSH fields are shown only for remote devices. Use the pencil to change details or choose a custom icon.
 3. On each remote device card, open the key menu. Import its SSH private key, enter its passphrase if needed, and verify the server's SHA-256 fingerprint. The detect button retrieves the fingerprint without logging in; compare it with a trusted source before accepting it.
-4. Select the devices you want to shut down, review the confirmation, and start. Nothing is selected by default.
+4. Select the devices you want to shut down, review the confirmation, and start. Nothing is selected by default. The fixed-size window keeps a scrollable device list for larger fleets.
 
 <img src="docs/images/add-device.png" alt="Add device dialog showing the device profile and SSH settings" width="510">
+
+<img src="docs/images/add-windows.png" alt="Add Windows dialog with a name and optional icon, without SSH settings" width="510">
 
 *The screenshots use fictional devices and example addresses. The current app interface is in Italian.*
 

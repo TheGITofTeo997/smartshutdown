@@ -44,53 +44,77 @@ Friend NotInheritable Class SSMainForm
         Text = "SmartShutdown"
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath)
         StartPosition = FormStartPosition.CenterScreen
-        ClientSize = New Size(970, 655)
-        MinimumSize = New Size(640, 495)
+        FormBorderStyle = FormBorderStyle.FixedSingle
+        MaximizeBox = False
+        SizeGripStyle = SizeGripStyle.Hide
+        ClientSize = New Size(850, 615)
         BackColor = Bg
         ForeColor = Ink
         Font = New Font("Segoe UI", 10.0F)
+        AutoScaleDimensions = New SizeF(96, 96)
         AutoScaleMode = AutoScaleMode.Dpi
 
-        Dim layout = New TableLayoutPanel With {.Dock = DockStyle.Fill, .Padding = New Padding(23, 16, 23, 16), .ColumnCount = 1, .RowCount = 5}
-        layout.RowStyles.Add(New RowStyle(SizeType.Absolute, 72))
-        layout.RowStyles.Add(New RowStyle(SizeType.Percent, 68))
-        layout.RowStyles.Add(New RowStyle(SizeType.Absolute, 29))
-        layout.RowStyles.Add(New RowStyle(SizeType.Percent, 32))
+        Dim layout = New TableLayoutPanel With {.Dock = DockStyle.Fill, .Padding = New Padding(18, 14, 18, 14), .ColumnCount = 1, .RowCount = 4}
+        layout.RowStyles.Add(New RowStyle(SizeType.Absolute, 100))
+        layout.RowStyles.Add(New RowStyle(SizeType.Percent, 66))
+        layout.RowStyles.Add(New RowStyle(SizeType.Percent, 34))
         layout.RowStyles.Add(New RowStyle(SizeType.Absolute, 52))
         Controls.Add(layout)
 
-        Dim header = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 2}
-        header.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
-        header.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 132))
-        header.RowStyles.Add(New RowStyle(SizeType.Absolute, 40))
-        header.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
-        Dim title = Caption("SmartShutdown", 25, Ink)
-        header.Controls.Add(title, 0, 0)
-        header.Controls.Add(Caption("Seleziona i dispositivi. Il PC locale si spegne per ultimo.", 10, Muted), 0, 1)
-        _add = MakeButton("＋  Add", True)
+        Dim hero As New BrandPanel With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 12)}
+        Dim heroGrid As New TableLayoutPanel With {.Dock = DockStyle.Fill, .BackColor = Color.Transparent, .Padding = New Padding(16, 5, 14, 4), .ColumnCount = 3, .RowCount = 2}
+        heroGrid.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 66))
+        heroGrid.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
+        heroGrid.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 120))
+        heroGrid.RowStyles.Add(New RowStyle(SizeType.Percent, 62))
+        heroGrid.RowStyles.Add(New RowStyle(SizeType.Percent, 38))
+        Dim logo As New PictureBox With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 7, 11, 7), .BackColor = Color.Transparent,
+                                         .SizeMode = PictureBoxSizeMode.Zoom, .Image = BrandPanel.Mark}
+        heroGrid.Controls.Add(logo, 0, 0)
+        heroGrid.SetRowSpan(logo, 2)
+        Dim title = Caption("SmartShutdown", 21, Ink)
+        title.Name = "ProductTitle"
+        title.TextAlign = ContentAlignment.BottomLeft
+        title.AutoEllipsis = False
+        title.BackColor = Color.Transparent
+        heroGrid.Controls.Add(title, 1, 0)
+        Dim subtitle = Caption("Spegni i tuoi dispositivi, in sicurezza.", 10, Color.FromArgb(179, 213, 204))
+        subtitle.TextAlign = ContentAlignment.TopLeft
+        subtitle.BackColor = Color.Transparent
+        heroGrid.Controls.Add(subtitle, 1, 1)
+        _add = MakeButton("+  Add", True)
         _add.Dock = DockStyle.Fill
-        _add.Margin = New Padding(4, 12, 0, 12)
-        header.Controls.Add(_add, 1, 0)
-        header.SetRowSpan(_add, 2)
+        _add.Margin = New Padding(6, 18, 0, 18)
+        heroGrid.Controls.Add(_add, 2, 0)
+        heroGrid.SetRowSpan(_add, 2)
         AddHandler _add.Click, Sub() EditDevice(Nothing)
-        layout.Controls.Add(header, 0, 0)
+        hero.Controls.Add(heroGrid)
+        layout.Controls.Add(hero, 0, 0)
 
+        Dim targets = SectionPanel("DISPOSITIVI")
+        targets.Margin = New Padding(0, 0, 0, 10)
         _cards.Dock = DockStyle.Fill
         _cards.AutoScroll = True
         _cards.WrapContents = True
-        _cards.Margin = New Padding(0, 4, 0, 5)
-        layout.Controls.Add(_cards, 0, 1)
+        _cards.Padding = New Padding(2, 0, 0, 0)
+        _cards.Margin = New Padding(0)
+        _cards.BackColor = Surface
+        targets.Controls.Add(_cards, 0, 1)
+        layout.Controls.Add(targets, 0, 1)
         AddHandler _cards.Resize, Sub() ResizeCards()
-        layout.Controls.Add(Caption("ATTIVITÀ", 10, Muted), 0, 2)
+
+        Dim activity = SectionPanel("ATTIVITÀ")
+        activity.Margin = New Padding(0)
         _log.Dock = DockStyle.Fill
-        _log.BackColor = Surface
+        _log.BackColor = Color.FromArgb(12, 20, 27)
         _log.ForeColor = Ink
         _log.BorderStyle = BorderStyle.None
         _log.ReadOnly = True
         _log.TabStop = False
         _log.Font = New Font("Consolas", 10)
-        _log.Margin = New Padding(0)
-        layout.Controls.Add(_log, 0, 3)
+        _log.Margin = New Padding(0, 3, 0, 0)
+        activity.Controls.Add(_log, 0, 1)
+        layout.Controls.Add(activity, 0, 2)
 
         Dim footer = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 3, .RowCount = 1, .Padding = New Padding(0, 8, 0, 0)}
         footer.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
@@ -111,7 +135,7 @@ Friend NotInheritable Class SSMainForm
                                       If _running IsNot Nothing Then _running.Cancel()
                                       _cancel.Enabled = False
                                   End Sub
-        layout.Controls.Add(footer, 0, 4)
+        layout.Controls.Add(footer, 0, 3)
         AddHandler FormClosing, Sub(sender, args)
                                     If _running Is Nothing Then Return
                                     args.Cancel = True
@@ -119,7 +143,22 @@ Friend NotInheritable Class SSMainForm
                                 End Sub
         RenderCards()
         If warning <> "" Then AppendLog(warning, LogLevel.Error)
+        If warning = "" Then AppendLog("Pronto. Seleziona i dispositivi da spegnere.", LogLevel.Information)
     End Sub
+
+    Private Shared Function SectionPanel(title As String) As TableLayoutPanel
+        Dim pane As New TableLayoutPanel With {.Dock = DockStyle.Fill, .BackColor = Surface, .Padding = New Padding(11, 4, 10, 9), .ColumnCount = 1, .RowCount = 2}
+        pane.RowStyles.Add(New RowStyle(SizeType.Absolute, 29))
+        pane.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
+        pane.Controls.Add(Caption(title, 9, Muted), 0, 0)
+        AddHandler pane.Paint,
+            Sub(sender, args)
+                Using p As New Pen(Color.FromArgb(54, 74, 83))
+                    args.Graphics.DrawRectangle(p, 0, 0, pane.Width - 1, pane.Height - 1)
+                End Using
+            End Sub
+        Return pane
+    End Function
 
     Private Shared Function Caption(value As String, size As Single, tint As Color) As Label
         Return New Label With {.Text = value, .Dock = DockStyle.Fill, .TextAlign = ContentAlignment.MiddleLeft,
@@ -162,43 +201,55 @@ Friend NotInheritable Class SSMainForm
     End Sub
 
     Private Sub ResizeCards()
-        Dim width = Math.Max(240, _cards.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4)
-        Dim cardWidth = If(width >= 700, width \ 2 - 12, width - 8)
+        Dim width = Math.Max(LogicalToDeviceUnits(260), _cards.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - _cards.Padding.Horizontal - LogicalToDeviceUnits(5))
+        Dim cardWidth = If(width >= LogicalToDeviceUnits(680), width \ 2 - LogicalToDeviceUnits(7), width - LogicalToDeviceUnits(7))
         For Each card In _cards.Controls.OfType(Of Panel)()
             card.Width = cardWidth
         Next
     End Sub
 
     Private Function BuildCard(device As DeviceDefinition) As Control
-        Dim card As New Panel With {.BackColor = Surface, .Height = 127, .Width = 420, .Margin = New Padding(0, 0, 10, 10),
-                                   .AccessibleName = device.DisplayName}
-        Dim image As New PictureBox With {.Location = New Point(14, 16), .Size = New Size(44, 44),
-                                           .SizeMode = PictureBoxSizeMode.Zoom, .Image = IconImage(device)}
-        card.Controls.Add(image)
-        Dim name = Caption(device.DisplayName, 13, Ink)
-        name.SetBounds(69, 13, 237, 25)
-        name.Dock = DockStyle.None
-        name.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
-        card.Controls.Add(name)
+        Dim card As New TableLayoutPanel With {
+            .BackColor = Color.FromArgb(32, 48, 57), .Height = LogicalToDeviceUnits(111), .Width = LogicalToDeviceUnits(370),
+            .Margin = New Padding(0, 0, LogicalToDeviceUnits(9), LogicalToDeviceUnits(9)),
+            .Padding = New Padding(LogicalToDeviceUnits(9), LogicalToDeviceUnits(7), LogicalToDeviceUnits(8), LogicalToDeviceUnits(5)),
+            .AccessibleName = device.DisplayName, .ColumnCount = 3, .RowCount = 4
+        }
+        card.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(50)))
+        card.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
+        card.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(105)))
+        card.RowStyles.Add(New RowStyle(SizeType.Percent, 29))
+        card.RowStyles.Add(New RowStyle(SizeType.Percent, 22))
+        card.RowStyles.Add(New RowStyle(SizeType.Percent, 21))
+        card.RowStyles.Add(New RowStyle(SizeType.Percent, 28))
+        Dim picture As New PictureBox With {.Dock = DockStyle.Fill, .Margin = New Padding(1, 3, 8, 1),
+                                             .SizeMode = PictureBoxSizeMode.Zoom, .Image = IconImage(device)}
+        card.Controls.Add(picture, 0, 0)
+        card.SetRowSpan(picture, 3)
+
+        Dim tip As New ToolTip()
+        AddHandler card.Disposed, Sub() tip.Dispose()
+        Dim label = Caption(device.DisplayName, 11.5F, Ink)
+        label.Font = New Font("Segoe UI", 11.5F, FontStyle.Bold)
+        tip.SetToolTip(label, device.DisplayName)
+        card.Controls.Add(label, 1, 0)
 
         Dim profile = FindProfile(device.ProfileId)
         Dim endpoint = If(IsLocal(device), "Windows · PC locale", $"{profile.Label}  ·  {device.UserName}@{device.Host}:{device.Port}")
-        Dim description = Caption(endpoint, 9.5F, Muted)
-        description.Dock = DockStyle.None
-        description.SetBounds(69, 41, 337, 21)
-        description.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
-        card.Controls.Add(description)
+        Dim description = Caption(endpoint, 9.0F, Muted)
+        card.Controls.Add(description, 1, 1)
+        card.SetColumnSpan(description, 2)
+        tip.SetToolTip(description, endpoint)
 
-        Dim badgeText = If(IsLocal(device), "Ultimo, solo se tutti i remoti riescono",
+        Dim badgeText = If(IsLocal(device), "Si spegne per ultimo se i remoti riescono",
                           If(device.CredentialBlob Is Nothing, "Importa la chiave SSH",
                              If(device.HostKeyFingerprint = "", "Verifica l’impronta SSH", "SSH configurato")))
-        Dim badge = Caption(badgeText, 9, If(IsLocal(device) OrElse device.CredentialBlob IsNot Nothing, Accent, Muted))
-        badge.Dock = DockStyle.None
-        badge.SetBounds(69, 65, 337, 20)
-        badge.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
-        card.Controls.Add(badge)
+        Dim badge = Caption(badgeText, 8.5F, If(IsLocal(device) OrElse device.CredentialBlob IsNot Nothing, Accent, Muted))
+        card.Controls.Add(badge, 1, 2)
+        card.SetColumnSpan(badge, 2)
+        tip.SetToolTip(badge, badgeText)
 
-        Dim pick As New CheckBox With {.Text = "Includi", .ForeColor = Ink, .AutoSize = True, .Location = New Point(14, 94),
+        Dim pick As New CheckBox With {.Text = "Includi", .ForeColor = Ink, .AutoSize = True, .Margin = New Padding(4, 0, 0, 0),
                                        .Checked = _selection.Contains(device.Id), .AccessibleName = "Includi " & device.DisplayName}
         AddHandler pick.CheckedChanged, Sub()
                                             If pick.Checked Then
@@ -208,20 +259,19 @@ Friend NotInheritable Class SSMainForm
                                             End If
                                             UpdateButtons()
                                         End Sub
-        card.Controls.Add(pick)
+        card.Controls.Add(pick, 0, 3)
+        card.SetColumnSpan(pick, 3)
 
-        Dim tools As New FlowLayoutPanel With {.Size = New Size(112, 33), .WrapContents = False,
-                                              .FlowDirection = FlowDirection.RightToLeft,
-                                              .Anchor = AnchorStyles.Right Or AnchorStyles.Top,
-                                              .Location = New Point(card.ClientSize.Width - 122, 8)}
-        Dim tip As New ToolTip()
-        AddHandler card.Disposed, Sub() tip.Dispose()
+        Dim tools As New TableLayoutPanel With {.Dock = DockStyle.Fill, .Margin = New Padding(0), .ColumnCount = 3, .RowCount = 1}
+        For i = 0 To 2
+            tools.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F / 3.0F))
+        Next
         Dim remove = MakeButton("×")
         Dim edit = MakeButton("✎")
         Dim ssh = MakeButton("🔑")
         For Each entry In {remove, edit, ssh}
-            entry.Size = New Size(32, 29)
-            entry.Margin = New Padding(2)
+            entry.Dock = DockStyle.Fill
+            entry.Margin = New Padding(2, 0, 0, 0)
         Next
         remove.AccessibleName = "Elimina " & device.DisplayName
         edit.AccessibleName = "Modifica " & device.DisplayName
@@ -232,13 +282,13 @@ Friend NotInheritable Class SSMainForm
         AddHandler remove.Click, Sub() RemoveDevice(device)
         AddHandler edit.Click, Sub() EditDevice(device)
         AddHandler ssh.Click, Sub() EditSecrets(device)
-        tools.Controls.Add(remove)
-        tools.Controls.Add(edit)
-        If Not IsLocal(device) Then tools.Controls.Add(ssh)
-        card.Controls.Add(tools)
-        tools.BringToFront()
+        If Not IsLocal(device) Then tools.Controls.Add(ssh, 0, 0)
+        tools.Controls.Add(edit, 1, 0)
+        tools.Controls.Add(remove, 2, 0)
+        card.Controls.Add(tools, 2, 0)
         Return card
     End Function
+
 
     Private Shared Function IconImage(device As DeviceDefinition) As Image
         If device.IconPng IsNot Nothing Then
@@ -311,14 +361,15 @@ Friend NotInheritable Class SSMainForm
         Return panel
     End Function
 
-    Private Shared Sub Row(panel As TableLayoutPanel, label As String, field As Control, Optional height As Integer = 41)
+    Private Shared Function Row(panel As TableLayoutPanel, label As String, field As Control, Optional height As Integer = 41) As Integer
         Dim index = panel.RowCount
         panel.RowCount += 1
         panel.RowStyles.Add(New RowStyle(SizeType.Absolute, height))
         panel.Controls.Add(Caption(label, 9.5F, Muted), 0, index)
         field.Anchor = AnchorStyles.Left Or AnchorStyles.Right
         panel.Controls.Add(field, 1, index)
-    End Sub
+        Return index
+    End Function
 
     Private Shared Function Input(value As String, limit As Integer) As TextBox
         Return New TextBox With {.Text = value, .MaxLength = limit, .BackColor = Surface, .ForeColor = Ink, .BorderStyle = BorderStyle.FixedSingle}
@@ -359,15 +410,22 @@ Friend NotInheritable Class SSMainForm
             icons.Controls.Add(clearIcon)
             Row(panel, "Tipo", kind)
             Row(panel, "Nome", name)
-            Row(panel, "Host / IP", address)
-            Row(panel, "Porta SSH", port)
-            Row(panel, "Utente SSH", user)
+            Dim addressRow = Row(panel, "Host / IP", address)
+            Dim portRow = Row(panel, "Porta SSH", port)
+            Dim userRow = Row(panel, "Utente SSH", user)
             Row(panel, "Icona", icons, 45)
             Dim updateMode As Action = Sub()
                                            Dim local = DirectCast(kind.SelectedItem, DeviceProfile).Id = DeviceCatalog.Windows
-                                           address.Enabled = Not local
-                                           port.Enabled = Not local
-                                           user.Enabled = Not local
+                                           panel.SuspendLayout()
+                                           For Each fieldRow In {addressRow, portRow, userRow}
+                                               panel.RowStyles(fieldRow).Height = If(local, 0, dialog.LogicalToDeviceUnits(41))
+                                               panel.GetControlFromPosition(0, fieldRow).Visible = Not local
+                                               panel.GetControlFromPosition(1, fieldRow).Visible = Not local
+                                           Next
+                                           Dim size = dialog.ClientSize
+                                           size.Height = dialog.LogicalToDeviceUnits(If(local, 237, 360))
+                                           dialog.ClientSize = size
+                                           panel.ResumeLayout(True)
                                        End Sub
             AddHandler kind.SelectedIndexChanged, Sub() updateMode()
             updateMode()
