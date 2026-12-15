@@ -1,0 +1,89 @@
+Imports System.IO
+Imports System.Linq
+Imports System.Security.Cryptography
+Imports System.Text
+Imports System.Text.Json
+
+Friend NotInheritable Class AppSettings
+    Public Property Version As Integer = 2
+    Public Property Devices As New List(Of DeviceDefinition)
+End Class
+
+Friend NotInheritable Class StoredSecrets
+    Public Property PrivateKey As Byte()
+    Public Property Passphrase As String = ""
+End Class
+
+Friend NotInheritable Class SettingsStore
+    Private ReadOnly _path As String
+    Private ReadOnly _gate As New Object()
+    Private Shared ReadOnly JsonOptions As New JsonSerializerOptions With {.WriteIndented = True}
+
+    Public Sub New(Optional settingsPath As String = Nothing)
+        _path = If(settingsPath, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                             "SmartShutdown", "devices.v2.json"))
+    End Sub
+
+    Public Function Load() As AppSettings
+        If Not File.Exists(_path) Then
+            Return New AppSettings With {.Devices = New List(Of DeviceDefinition) From {
+                New DeviceDefinition With {.DisplayName = "This PC", .ProfileId = DeviceCatalog.Windows}
+            }}
+        End If
+        Dim config = JsonSerializer.Deserialize(Of AppSettings)(File.ReadAllText(_path))
+        If config Is Nothing OrElse config.Version <> 2 OrElse config.Devices Is Nothing OrElse
+            config.Devices.Any(Function(d) d Is Nothing OrElse d.Id = Guid.Empty OrElse FindProfile(d.ProfileId) Is Nothing) OrElse
+            config.Devices.Select(Function(d) d.Id).Distinct().Count() <> config.Devices.Count OrElse
+            config.Devices.Where(Function(d) IsLocal(d)).Count() > 1 Then
+            Throw New InvalidDataException("Unsupported or damaged SmartShutdown device list.")
+        End If
+        Return config
+    End Function
+
+    Public Sub Save(config As AppSettings)
+        SyncLock _gate
+            Dim folder = Path.GetDirectoryName(_path)
+            Directory.CreateDirectory(folder)
+            Dim stage = Path.Combine(folder, ".devices-" & Guid.NewGuid().ToString("N") & ".tmp")
+            Try
+                Dim json = JsonSerializer.SerializeToUtf8Bytes(config, JsonOptions)
+                Using output As New FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+                    output.Write(json, 0, json.Length)
+                    output.Flush(True)
+                End Using
+                File.Move(stage, _path, True)
+            Finally
+                If File.Exists(stage) Then File.Delete(stage)
+            End Try
+        End SyncLock
+    End Sub
+
+    Public Shared Function Protect(deviceId As Guid, secret As StoredSecrets) As Byte()
+        Dim clear = JsonSerializer.SerializeToUtf8Bytes(secret)
+        Try
+            Return ProtectedData.Protect(clear, Entropy(deviceId), DataProtectionScope.CurrentUser)
+        Finally
+            CryptographicOperations.ZeroMemory(clear)
+        End Try
+    End Function
+
+    Public Shared Function Unprotect(device As DeviceDefinition) As StoredSecrets
+        If device.CredentialBlob Is Nothing OrElse device.CredentialBlob.Length = 0 Then
+            Throw New InvalidOperationException("No SSH key has been saved for this host.")
+        End If
+        Dim clear = ProtectedData.Unprotect(device.CredentialBlob, Entropy(device.Id), DataProtectionScope.CurrentUser)
+        Try
+            Dim secret = JsonSerializer.Deserialize(Of StoredSecrets)(clear)
+            If secret Is Nothing OrElse secret.PrivateKey Is Nothing OrElse secret.PrivateKey.Length = 0 Then
+                Throw New InvalidDataException("Missing SSH key in credential record.")
+            End If
+            Return secret
+        Finally
+            CryptographicOperations.ZeroMemory(clear)
+        End Try
+    End Function
+
+    Private Shared Function Entropy(id As Guid) As Byte()
+        Return Encoding.UTF8.GetBytes("SmartShutdown/v2/credential/" & id.ToString("N"))
+    End Function
+End Class

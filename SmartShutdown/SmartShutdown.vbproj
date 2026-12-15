@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>SmartShutdown</RootNamespace>
+    <StartupObject>SmartShutdown.Program</StartupObject>
+    <OptionStrict>On</OptionStrict>
+    <OptionExplicit>On</OptionExplicit>
+    <OptionInfer>On</OptionInfer>
+    <ApplicationIcon>favicon.ico</ApplicationIcon>
+    <AssemblyName>SmartShutdown</AssemblyName>
+    <AssemblyTitle>SmartShutdown</AssemblyTitle>
+    <AssemblyDescription>Gestione dello spegnimento dei dispositivi</AssemblyDescription>
+    <Company>i0nic1ty Network</Company>
+    <Product>SmartShutdown</Product>
+    <Version>2.0.0</Version>
+    <FileVersion>2.0.0.0</FileVersion>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <HighDpiMode>PerMonitorV2</HighDpiMode>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <EnableDefaultItems>true</EnableDefaultItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="2026.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="My Project\**\*.vb" />
+    <Compile Remove="SSMainForm.Designer.vb" />
+    <Compile Remove="bin\**\*.vb;obj\**\*.vb;artifacts\**\*.vb" />
+    <EmbeddedResource Remove="My Project\**\*.resx;SSMainForm.resx" />
+    <None Remove="App.config;packages.config;SmartShutdown.vbproj.user" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,88 @@
+Imports System.Drawing
+Imports System.IO
+Imports System.Linq
+Imports System.Security.Cryptography
+Imports System.Text
+Imports System.Threading
+Imports System.Threading.Tasks
+Imports System.Windows.Forms
+
+Friend Module SelfTest
+    Public Sub Run()
+        Dim folder = Path.Combine(Path.GetTempPath(), "smartshutdown-test-" & Guid.NewGuid().ToString("N"))
+        Try
+            Dim pathName = Path.Combine(folder, "test-devices.json")
+            Dim store As New SettingsStore(pathName)
+            Dim config = store.Load()
+            Check(config.Devices.Count = 1 AndAlso IsLocal(config.Devices(0)), "default PC")
+            Dim local = config.Devices(0)
+            Dim deb As New DeviceDefinition With {.DisplayName = "Test Debian", .ProfileId = DeviceCatalog.Debian, .Host = "192.0.2.1",
+                                                  .UserName = "tester"}
+            Dim router As New DeviceDefinition With {.DisplayName = "Test OPNsense", .ProfileId = DeviceCatalog.Opnsense, .Host = "192.0.2.2",
+                                                     .UserName = "tester"}
+            Check(FindProfile(deb.ProfileId).Commands.SequenceEqual({"poweroff"}), "Debian procedure")
+            Check(FindProfile(router.ProfileId).Commands.SequenceEqual({"8", "/usr/local/etc/rc.halt"}), "ProtectLi procedure")
+            Dim secret = New StoredSecrets With {.PrivateKey = Encoding.UTF8.GetBytes("test-private-key-7462"), .Passphrase = "test-passphrase-8955"}
+            deb.CredentialBlob = SettingsStore.Protect(deb.Id, secret)
+            config.Devices.AddRange({deb, router})
+            store.Save(config)
+            Dim json = File.ReadAllText(pathName)
+            Check(Not json.Contains(secret.Passphrase) AndAlso Not json.Contains("test-private-key") AndAlso
+                  Not json.Contains(Convert.ToBase64String(secret.PrivateKey)), "plaintext not serialized")
+            Dim restored = SettingsStore.Unprotect(store.Load().Devices.Single(Function(d) d.Id = deb.Id))
+            Check(restored.Passphrase = secret.Passphrase AndAlso restored.PrivateKey.SequenceEqual(secret.PrivateKey), "round trip")
+            Dim swapped = deb.Copy()
+            swapped.Id = router.Id
+            Dim denied = False
+            Try
+                SettingsStore.Unprotect(swapped)
+            Catch ex As CryptographicException
+                denied = True
+            End Try
+            Check(denied, "secret bound to host")
+
+            Dim calls As New List(Of String)
+            Dim stopLocal As Func(Of Boolean) = Function()
+                                                     calls.Add("local")
+                                                     Return True
+                                                 End Function
+            Dim fail = ShutdownSequence.RunAsync({local, router, deb}, Function(d, token)
+                                                                           calls.Add(d.ProfileId)
+                                                                           Return Task.FromResult(False)
+                                                                       End Function, stopLocal, CancellationToken.None).GetAwaiter().GetResult()
+            Check(Not fail AndAlso calls.SequenceEqual({DeviceCatalog.Debian}), "failed remote keeps local on and aborts remaining hosts")
+
+            calls.Clear()
+            Dim ok = ShutdownSequence.RunAsync({local, router, deb}, Function(d, token)
+                                                                         calls.Add(d.ProfileId)
+                                                                         Return Task.FromResult(True)
+                                                                     End Function, stopLocal, CancellationToken.None).GetAwaiter().GetResult()
+            Check(ok AndAlso calls.SequenceEqual({DeviceCatalog.Debian, DeviceCatalog.Opnsense, "local"}), "local last only on success")
+
+            calls.Clear()
+            Using cts As New CancellationTokenSource()
+                Dim cancelled = ShutdownSequence.RunAsync({deb, local}, Function(d, token)
+                                                                             cts.Cancel()
+                                                                             Return Task.FromResult(True)
+                                                                         End Function, stopLocal, cts.Token).GetAwaiter().GetResult()
+                Check(Not cancelled AndAlso calls.Count = 0, "cancel before local")
+            End Using
+
+            ' Construct and lay out the real product window using only the isolated fixture.
+            Using form As New SSMainForm(store)
+                form.CreateControl()
+                form.PerformLayout()
+                Check(form.Width >= 640 AndAlso form.Text = "SmartShutdown", "product window")
+                form.ClientSize = New Size(650, 505)
+                form.PerformLayout()
+                Check(form.Controls.Count = 1, "narrow layout")
+            End Using
+        Finally
+            If Directory.Exists(folder) Then Directory.Delete(folder, True)
+        End Try
+    End Sub
+
+    Private Sub Check(condition As Boolean, label As String)
+        If Not condition Then Throw New InvalidOperationException("Self-test: " & label)
+    End Sub
+End Module
