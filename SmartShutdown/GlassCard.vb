@@ -35,7 +35,7 @@ Friend NotInheritable Class GlassCard
         If rows.Length < 3 OrElse cols.Length < 3 Then Return
         Dim x = Padding.Left + cols(0)
         Dim y = Padding.Top
-        Dim textWidth = cols(1) + cols(2)
+        Dim textWidth = ClientSize.Width - Padding.Right - x
         If _deviceIcon IsNot Nothing Then
             Dim box = Math.Min(cols(0) - LogicalToDeviceUnits(9), rows(0) + rows(1) + rows(2))
             If box > 0 Then

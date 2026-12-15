@@ -225,11 +225,17 @@ Partial Friend NotInheritable Class SSMainForm
             .Height = LogicalToDeviceUnits(111), .Width = LogicalToDeviceUnits(370),
             .Margin = New Padding(0, 0, LogicalToDeviceUnits(9), LogicalToDeviceUnits(9)),
             .Padding = New Padding(LogicalToDeviceUnits(9), LogicalToDeviceUnits(7), LogicalToDeviceUnits(8), LogicalToDeviceUnits(5)),
-            .AccessibleName = device.DisplayName, .ColumnCount = 3, .RowCount = 4
+            .AccessibleName = device.DisplayName, .ColumnCount = 5, .RowCount = 4
         }
         card.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(50)))
         card.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
-        card.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(82)))
+        ' Use the buffered card itself behind the buttons. A transparent nested
+        ' panel repainted the empty strip below them as a separate surface.
+        Dim actionWidth = LogicalToDeviceUnits(82)
+        Dim regularWidth = actionWidth \ 3
+        For column = 0 To 2
+            card.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, If(column = 2, actionWidth - regularWidth * 2, regularWidth)))
+        Next
         card.RowStyles.Add(New RowStyle(SizeType.Percent, 29))
         card.RowStyles.Add(New RowStyle(SizeType.Percent, 22))
         card.RowStyles.Add(New RowStyle(SizeType.Percent, 21))
@@ -273,11 +279,8 @@ Partial Friend NotInheritable Class SSMainForm
                                             If {Keys.Up, Keys.Down, Keys.Left, Keys.Right}.Contains(args.KeyCode) Then args.IsInputKey = True
                                         End Sub
         card.Controls.Add(grip, 2, 3)
+        card.SetColumnSpan(grip, 3)
 
-        Dim tools As New TableLayoutPanel With {.Dock = DockStyle.Fill, .BackColor = Color.Transparent, .Margin = New Padding(0), .ColumnCount = 3, .RowCount = 1}
-        For i = 0 To 2
-            tools.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F / 3.0F))
-        Next
         Dim remove As New CardActionButton(CardActionKind.Remove)
         Dim edit As New CardActionButton(CardActionKind.Edit)
         Dim ssh As New CardActionButton(CardActionKind.Ssh)
@@ -296,10 +299,9 @@ Partial Friend NotInheritable Class SSMainForm
         AddHandler remove.Click, Sub() RemoveDevice(device)
         AddHandler edit.Click, Sub() EditDevice(device)
         AddHandler ssh.Click, Sub() EditSecrets(device)
-        If Not IsLocal(device) Then tools.Controls.Add(ssh, 0, 0)
-        tools.Controls.Add(edit, 1, 0)
-        tools.Controls.Add(remove, 2, 0)
-        card.Controls.Add(tools, 2, 0)
+        If Not IsLocal(device) Then card.Controls.Add(ssh, 2, 0)
+        card.Controls.Add(edit, 3, 0)
+        card.Controls.Add(remove, 4, 0)
         card.ConnectHover()
         DeviceReorder.BindCard(card, grip, _cards, AddressOf MoveDevice)
         Return card
