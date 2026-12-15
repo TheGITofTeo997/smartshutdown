@@ -1,5 +1,7 @@
 Imports System.Drawing
+Imports System.Drawing.Imaging
 Imports System.Linq
+Imports System.Runtime.InteropServices
 Imports System.Windows.Forms
 
 Friend Module DeviceReorder
@@ -25,7 +27,7 @@ Friend Module DeviceReorder
                                          If Not TypeOf card.Tag Is Guid Then Return
                                          Dim data As New DataObject()
                                          data.SetData(FormatKey, False, CStr(card.Tag.ToString()))
-                                         handle.DoDragDrop(data, DragDropEffects.Move)
+                                         StartDrag(card, handle, data, e.Location)
                                      End Sub
         AddHandler handle.KeyDown, Sub(sender, e)
                                        If e.KeyCode <> Keys.Left AndAlso e.KeyCode <> Keys.Right AndAlso
@@ -41,6 +43,41 @@ Friend Module DeviceReorder
                                        End If
                                    End Sub
     End Sub
+
+    Private Sub StartDrag(card As Control, handle As Control, data As DataObject, pointer As Point)
+        Dim cardPoint = card.PointToClient(handle.PointToScreen(pointer))
+        Using preview = CaptureDragPreview(card)
+            If preview Is Nothing Then
+                handle.DoDragDrop(data, DragDropEffects.Move)
+                Return
+            End If
+
+            Dim hotspot As New Point(Math.Clamp(cardPoint.X, 0, preview.Width - 1),
+                                     Math.Clamp(cardPoint.Y, 0, preview.Height - 1))
+            handle.DoDragDrop(data, DragDropEffects.Move, preview, hotspot, False)
+        End Using
+    End Sub
+
+    Private Function CaptureDragPreview(card As Control) As Bitmap
+        If card.Width <= 0 OrElse card.Height <= 0 Then Return Nothing
+        Dim preview As Bitmap = Nothing
+        Try
+            ' Native control rendering can leave the alpha bytes unset. Capture RGB first,
+            ' then copy to straight-alpha ARGB for the WinForms drag-image API.
+            Using snapshot As New Bitmap(card.Width, card.Height, PixelFormat.Format24bppRgb)
+                card.DrawToBitmap(snapshot, New Rectangle(Point.Empty, snapshot.Size))
+                preview = New Bitmap(snapshot.Width, snapshot.Height, PixelFormat.Format32bppArgb)
+                Using surface = Graphics.FromImage(preview)
+                    surface.DrawImageUnscaled(snapshot, Point.Empty)
+                End Using
+            End Using
+            Return preview
+        Catch ex As Exception When TypeOf ex Is ArgumentException OrElse TypeOf ex Is InvalidOperationException OrElse
+                                   TypeOf ex Is ExternalException OrElse TypeOf ex Is OutOfMemoryException
+            preview?.Dispose()
+            Return Nothing
+        End Try
+    End Function
 
     Private Sub BindTree(control As Control, list As FlowLayoutPanel, move As Action(Of Guid, Guid?, Boolean))
         BindDrop(control, list, move)

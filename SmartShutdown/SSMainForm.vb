@@ -233,35 +233,15 @@ Partial Friend NotInheritable Class SSMainForm
         card.RowStyles.Add(New RowStyle(SizeType.Percent, 22))
         card.RowStyles.Add(New RowStyle(SizeType.Percent, 21))
         card.RowStyles.Add(New RowStyle(SizeType.Percent, 28))
-        Dim picture As New PictureBox With {.Dock = DockStyle.Fill, .Margin = New Padding(1, 3, 8, 1),
-                                             .SizeMode = PictureBoxSizeMode.Zoom, .Image = IconImage(device)}
-        card.Controls.Add(picture, 0, 0)
-        card.SetRowSpan(picture, 3)
-
         Dim tip As New ToolTip()
         AddHandler card.Disposed, Sub() tip.Dispose()
-        Dim label = Caption(device.DisplayName, 11.5F, Ink)
-        label.Font = New Font("Segoe UI", 11.5F, FontStyle.Bold)
-        label.BackColor = Color.Transparent
-        tip.SetToolTip(label, device.DisplayName)
-        card.Controls.Add(label, 1, 0)
-
         Dim profile = FindProfile(device.ProfileId)
         Dim endpoint = If(IsLocal(device), "Windows · PC locale", $"{profile.Label}  ·  {device.UserName}@{device.Host}:{device.Port}")
-        Dim description = Caption(endpoint, 9.0F, Muted)
-        description.BackColor = Color.Transparent
-        card.Controls.Add(description, 1, 1)
-        card.SetColumnSpan(description, 2)
-        tip.SetToolTip(description, endpoint)
-
-        Dim badgeText = If(IsLocal(device), "Si spegne per ultimo se i remoti riescono",
-                          If(device.CredentialBlob Is Nothing, "Importa la chiave SSH",
-                             If(device.HostKeyFingerprint = "", "Verifica l’impronta SSH", "SSH configurato")))
-        Dim badge = Caption(badgeText, 8.5F, If(IsLocal(device) OrElse device.CredentialBlob IsNot Nothing, Accent, Muted))
-        badge.BackColor = Color.Transparent
-        card.Controls.Add(badge, 1, 2)
-        card.SetColumnSpan(badge, 2)
-        tip.SetToolTip(badge, badgeText)
+        Dim badge = If(IsLocal(device), "Si spegne per ultimo se i remoti riescono",
+                       If(device.CredentialBlob Is Nothing, "Importa la chiave SSH",
+                          If(device.HostKeyFingerprint = "", "Verifica l’impronta SSH", "SSH configurato")))
+        card.SetContent(IconImage(device), device.DisplayName, endpoint, badge, IsLocal(device) OrElse device.CredentialBlob IsNot Nothing)
+        tip.SetToolTip(card, device.DisplayName & Environment.NewLine & endpoint)
 
         Dim pick As New CheckBox With {.Text = "Includi", .UseVisualStyleBackColor = False, .BackColor = Color.Transparent, .ForeColor = Ink, .AutoSize = True, .Margin = New Padding(4, 0, 0, 0),
                                        .Checked = _selection.Contains(device.Id), .AccessibleName = "Includi " & device.DisplayName}
@@ -278,7 +258,7 @@ Partial Friend NotInheritable Class SSMainForm
         card.Controls.Add(pick, 0, 3)
         card.SetColumnSpan(pick, 2)
         card.Tag = device.Id
-        Dim grip = MakeButton("☰")
+        Dim grip As New ReorderGrip()
         grip.Width = LogicalToDeviceUnits(30)
         grip.Margin = New Padding(0)
         grip.Anchor = AnchorStyles.Right Or AnchorStyles.Top Or AnchorStyles.Bottom

@@ -131,6 +131,8 @@ Partial Friend NotInheritable Class SSMainForm
         ElseIf TypeOf control Is TextBox OrElse TypeOf control Is ComboBox OrElse TypeOf control Is NumericUpDown Then
             control.BackColor = surfaceColor
             control.ForeColor = textColor
+        ElseIf TypeOf control Is ReorderGrip Then
+            control.ForeColor = mutedColor
         ElseIf TypeOf control Is Button Then
             Dim button = DirectCast(control, Button)
             Dim primary = TypeOf button.Tag Is Boolean AndAlso CBool(button.Tag)
