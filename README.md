@@ -1,16 +1,55 @@
-# SmartShutdown 2.0 | Windows portatile
+<p align="center">
+  <img src="docs/images/smartshutdown-logo.png" alt="SmartShutdown logo" width="104">
+</p>
 
-Scarica lo ZIP dalla [release 2.0.0](https://github.com/TheGITofTeo997/smartshutdown/releases/tag/v2.0.0). Estrai lo ZIP e avvia `SmartShutdown.exe` su Windows x64. Non richiede installer né un runtime .NET separato. Non è firmato digitalmente.
+<h1 align="center">SmartShutdown</h1>
+<p align="center">Shut down your Linux hosts, OPNsense appliances, and Windows PC from one portable Windows app.</p>
 
-- **This PC** è già presente al primo avvio. Nessuna scheda è preselezionata e nessun endpoint personale è preconfigurato.
-- **Add** aggiunge un dispositivo Debian o OPNsense. Puoi cambiare nome e icona (ICO, PNG, JPEG, BMP) dalla matita. La X rimuove la voce e le sue credenziali salvate.
-- **Chiavetta**: importa la chiave privata, inserisci l'eventuale passphrase per quel dispositivo e salva l'impronta SHA256 del server. **Rileva** legge l'impronta senza login. Confrontala con quella ottenuta da una console fidata (per esempio con `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` se viene presentata la chiave ED25519). Non approvare un'impronta inattesa.
-- Debian usa la procedura del vecchio DNS Server. OPNsense mantiene il tentativo menu e il comando di arresto del vecchio ProtectLi. Windows spegne solo il PC locale, per ultimo.
-- Se hai selezionato **This PC**, al primo errore su un remoto la sequenza si ferma e non invia lo spegnimento al PC. Anche un timeout, un arresto non verificabile o un annullamento bloccano il PC. Comandi già inviati non sono annullabili. Le sonde ping/SSH misurano la raggiungibilità, non l'alimentazione.
-- L'app salva le impostazioni in `%LOCALAPPDATA%\SmartShutdown\devices.v2.json`. È portatile come eseguibile; le credenziali restano legate al profilo Windows, non si spostano con l'EXE. Non importa le impostazioni della 1.x e non modifica i file SSH originali. Vedi [SECURITY.md](SECURITY.md).
+[Downloads](https://github.com/TheGITofTeo997/smartshutdown/releases) · [Quick start](#quick-start) · [Security](SECURITY.md)
 
-## Compilazione e prova isolata
+<p align="center">
+  <img src="docs/images/dashboard.png" alt="SmartShutdown dashboard with example device cards for Windows, Debian and OPNsense" width="900">
+</p>
+
+## Quick start
+
+1. Download the portable Windows x64 ZIP from **Releases**, extract it, and run `SmartShutdown.exe`. No installer or separate .NET runtime is required. The executable is unsigned.
+2. Select **Add**, choose a device profile, and enter a name and, for remote devices, the SSH address, port and account. Use the pencil to change details or choose a custom icon.
+3. On each remote device card, open the key menu. Import its SSH private key, enter its passphrase if needed, and verify the server's SHA-256 fingerprint. The detect button retrieves the fingerprint without logging in; compare it with a trusted source before accepting it.
+4. Select the devices you want to shut down, review the confirmation, and start. Nothing is selected by default.
+
+<img src="docs/images/add-device.png" alt="Add device dialog showing the device profile and SSH settings" width="510">
+
+*The screenshots use fictional devices and example addresses. The current app interface is in Italian.*
+
+## Device profiles
+
+| Profile | Where it runs | What it does |
+| --- | --- | --- |
+| Debian | Remote, over SSH | Requests a graceful system power-off. |
+| OPNsense | Remote, over SSH | Runs the appliance shutdown procedure. |
+| Windows (This PC) | Local | Shuts down the Windows PC running SmartShutdown. |
+
+Remote accounts need permission to shut down their device. Configure that on the host. SmartShutdown does not grant remote privileges or install an agent.
+
+## Shutdown safety
+
+If **This PC** is selected, SmartShutdown runs remote devices first and stops the sequence on a failure, cancellation, or unverified shutdown. In those cases, it does not dispatch the local shutdown. It processes OPNsense after other remote devices to reduce the chance of losing the network path early. A command already sent to a device cannot be recalled.
+
+Remote verification checks both the command result and subsequent reachability. Ping and TCP cannot prove that a machine lost power.
+
+## Storage and credentials
+
+Each host has its own private key and optional passphrase. Both are encrypted at rest using Windows DPAPI for the current Windows user. SmartShutdown pins the verified server identity and refuses a different key. The app does not modify the source key file.
+
+The executable is portable; the device list is stored in `%LOCALAPPDATA%\SmartShutdown\devices.v2.json`. Encrypted credentials are not designed to move with the EXE to another Windows account. See [SECURITY.md](SECURITY.md).
+
+## Build from source
+
+Build on Windows with the .NET 10 SDK:
+
 ```powershell
 dotnet publish SmartShutdown/SmartShutdown.vbproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:RuntimeFrameworkVersion=10.0.14 -o ./artifacts/portable-win-x64
 ```
-`SmartShutdown.exe --self-test C:\percorso\risultato.txt` usa solo impostazioni temporanee e procedure simulate: non contatta né spegne i dispositivi.
+
+The optional `--self-test <result-file>` mode uses temporary settings and simulated devices. It does not send any shutdown commands.

@@ -78,7 +78,7 @@ Friend NotInheritable Class ShutdownService
                                         command.Execute()
                                         Dim status = command.ExitStatus
                                         If status Is Nothing OrElse status.Value <> 0 Then
-                                            ' ProtectLi historically tries the menu token before the real halt.
+                                            ' The OPNsense profile tries the console menu token before the halt.
                                             ' A nonzero menu-token exit on a shell is expected; the halt itself must succeed.
                                             If device.ProfileId = DeviceCatalog.Opnsense AndAlso i = 0 AndAlso status.HasValue Then
                                                 _log($"{device.DisplayName}: menu command returned {status.Value}; continuing with the existing halt command.", LogLevel.Information)

@@ -210,9 +210,10 @@ Friend NotInheritable Class SSMainForm
                                         End Sub
         card.Controls.Add(pick)
 
-        Dim tools As New FlowLayoutPanel With {.AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                              .WrapContents = False, .FlowDirection = FlowDirection.RightToLeft,
-                                              .Anchor = AnchorStyles.Right Or AnchorStyles.Top, .Location = New Point(306, 8)}
+        Dim tools As New FlowLayoutPanel With {.Size = New Size(112, 33), .WrapContents = False,
+                                              .FlowDirection = FlowDirection.RightToLeft,
+                                              .Anchor = AnchorStyles.Right Or AnchorStyles.Top,
+                                              .Location = New Point(card.ClientSize.Width - 122, 8)}
         Dim tip As New ToolTip()
         AddHandler card.Disposed, Sub() tip.Dispose()
         Dim remove = MakeButton("×")

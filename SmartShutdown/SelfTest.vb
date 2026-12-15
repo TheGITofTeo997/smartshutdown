@@ -21,7 +21,7 @@ Friend Module SelfTest
             Dim router As New DeviceDefinition With {.DisplayName = "Test OPNsense", .ProfileId = DeviceCatalog.Opnsense, .Host = "192.0.2.2",
                                                      .UserName = "tester"}
             Check(FindProfile(deb.ProfileId).Commands.SequenceEqual({"poweroff"}), "Debian procedure")
-            Check(FindProfile(router.ProfileId).Commands.SequenceEqual({"8", "/usr/local/etc/rc.halt"}), "ProtectLi procedure")
+            Check(FindProfile(router.ProfileId).Commands.SequenceEqual({"8", "/usr/local/etc/rc.halt"}), "OPNsense procedure")
             Dim secret = New StoredSecrets With {.PrivateKey = Encoding.UTF8.GetBytes("test-private-key-7462"), .Passphrase = "test-passphrase-8955"}
             deb.CredentialBlob = SettingsStore.Protect(deb.Id, secret)
             config.Devices.AddRange({deb, router})
