@@ -30,7 +30,7 @@ Partial Friend NotInheritable Class SSMainForm
     Private _running As CancellationTokenSource
     Private _loadFailed As Boolean
 
-    Public Sub New(Optional store As SettingsStore = Nothing, Optional monitor As DevicePresenceTracker = Nothing)
+    Public Sub New(Optional store As SettingsStore = Nothing, Optional monitor As DevicePresenceTracker = Nothing, Optional checkForUpdates As Boolean = False)
         _monitor = If(monitor, New DevicePresenceTracker())
         _store = If(store, New SettingsStore())
         Dim warning = ""
@@ -39,7 +39,7 @@ Partial Friend NotInheritable Class SSMainForm
         Catch
             _settings = New AppSettings()
             _loadFailed = True
-            warning = "Impossibile leggere la configurazione. Il file originale non è stato modificato."
+            warning = L10n.T("Impossibile leggere la configurazione. Il file originale non è stato modificato.", "Could not read the configuration. The original file was not changed.")
         End Try
 
         Text = "SmartShutdown"
@@ -70,7 +70,7 @@ Partial Friend NotInheritable Class SSMainForm
         heroGrid.RowStyles.Add(New RowStyle(SizeType.Percent, 62))
         heroGrid.RowStyles.Add(New RowStyle(SizeType.Percent, 38))
         Dim logo As New PictureBox With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 7, 11, 7), .BackColor = Color.Transparent,
-                                         .SizeMode = PictureBoxSizeMode.Zoom, .Image = BrandPanel.Mark}
+                                         .SizeMode = PictureBoxSizeMode.Zoom, .Image = BrandPanel.BannerMark}
         heroGrid.Controls.Add(logo, 0, 0)
         heroGrid.SetRowSpan(logo, 2)
         Dim title = Caption("SmartShutdown", 21, Ink)
@@ -79,11 +79,11 @@ Partial Friend NotInheritable Class SSMainForm
         title.AutoEllipsis = False
         title.BackColor = Color.Transparent
         heroGrid.Controls.Add(title, 1, 0)
-        Dim subtitle = Caption("Spegni i tuoi dispositivi, in sicurezza.", 10, Color.FromArgb(179, 213, 204))
+        Dim subtitle = Caption(L10n.T("Spegni i tuoi dispositivi, in sicurezza.", "Shut down your devices safely."), 10, Color.FromArgb(179, 213, 204))
         subtitle.TextAlign = ContentAlignment.TopLeft
         subtitle.BackColor = Color.Transparent
         heroGrid.Controls.Add(subtitle, 1, 1)
-        _add = MakeButton("+  Add", True)
+        _add = MakeButton(L10n.T("+  Aggiungi", "+  Add"), True)
         _add.Dock = DockStyle.Fill
         _add.Margin = New Padding(6, 18, 0, 18)
         heroGrid.Controls.Add(_add, 2, 0)
@@ -92,7 +92,7 @@ Partial Friend NotInheritable Class SSMainForm
         hero.Controls.Add(heroGrid)
         layout.Controls.Add(hero, 0, 0)
 
-        Dim targets = SectionPanel("DISPOSITIVI")
+        Dim targets = SectionPanel(L10n.T("DISPOSITIVI", "DEVICES"))
         targets.Margin = New Padding(0, 0, 0, 10)
         _cards.Dock = DockStyle.Fill
         _cards.AutoScroll = True
@@ -104,7 +104,7 @@ Partial Friend NotInheritable Class SSMainForm
         layout.Controls.Add(targets, 0, 1)
         AddHandler _cards.Resize, Sub() ResizeCards()
 
-        Dim activity = SectionPanel("ATTIVITÀ")
+        Dim activity = SectionPanel(L10n.T("ATTIVITÀ", "ACTIVITY"))
         activity.Margin = New Padding(0)
         _log.Dock = DockStyle.Fill
         _log.BackColor = Color.FromArgb(12, 20, 27)
@@ -116,10 +116,35 @@ Partial Friend NotInheritable Class SSMainForm
         _log.Margin = New Padding(0, 3, 0, 0)
         activity.Controls.Add(_log, 0, 1)
         layout.Controls.Add(activity, 0, 2)
+        Dim oldHeading = activity.GetControlFromPosition(0, 0)
+        activity.Controls.Remove(oldHeading)
+        oldHeading.Dispose()
+        Dim logToggle = MakeButton("")
+        logToggle.Name = "ActivityToggle"
+        logToggle.Dock = DockStyle.Fill
+        logToggle.Margin = New Padding(0, 0, 0, 3)
+        logToggle.Padding = New Padding(6, 0, 0, 0)
+        logToggle.TextAlign = ContentAlignment.MiddleLeft
+        Dim logExpanded = True
+        Dim displayActivity As Action = Sub()
+                                            logToggle.Text = If(logExpanded, ChrW(&H25BE), ChrW(&H25B8)) & "  " & L10n.T("ATTIVITÀ", "ACTIVITY")
+                                            logToggle.AccessibleName = If(logExpanded, L10n.T("Nascondi registro attività", "Hide activity log"),
+                                                                         L10n.T("Mostra registro attività", "Show activity log"))
+                                            _log.Visible = logExpanded
+                                            layout.RowStyles(2).SizeType = If(logExpanded, SizeType.Percent, SizeType.Absolute)
+                                            layout.RowStyles(2).Height = If(logExpanded, 34, LogicalToDeviceUnits(42))
+                                        End Sub
+        activity.Controls.Add(logToggle, 0, 0)
+        AddHandler logToggle.Click, Sub()
+                                        logExpanded = Not logExpanded
+                                        displayActivity()
+                                    End Sub
+        displayActivity()
 
-        Dim footer = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 4, .RowCount = 1, .Padding = New Padding(0, 8, 0, 0)}
+        Dim footer = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 5, .RowCount = 1, .Padding = New Padding(0, 8, 0, 0)}
         footer.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
         footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 47))
+        footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 132))
         footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 100))
         footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 180))
         _status.Dock = DockStyle.Fill
@@ -127,13 +152,14 @@ Partial Friend NotInheritable Class SSMainForm
         _status.ForeColor = Muted
         _status.Tag = Muted
         footer.Controls.Add(_status, 0, 0)
-        _cancel = MakeButton("Annulla")
-        _start = MakeButton("Avvia spegnimento", True)
+        _cancel = MakeButton(L10n.T("Annulla", "Cancel"))
+        _start = MakeButton(L10n.T("Avvia spegnimento", "Start shutdown"), True)
         _cancel.Dock = DockStyle.Fill
         _start.Dock = DockStyle.Fill
         PlaceThemeButton(footer)
-        footer.Controls.Add(_cancel, 2, 0)
-        footer.Controls.Add(_start, 3, 0)
+        PlaceUpdateButton(footer, checkForUpdates)
+        footer.Controls.Add(_cancel, 3, 0)
+        footer.Controls.Add(_start, 4, 0)
         AddHandler _start.Click, AddressOf StartShutdown
         AddHandler _cancel.Click, Sub()
                                       If _running IsNot Nothing Then _running.Cancel()
@@ -143,13 +169,13 @@ Partial Friend NotInheritable Class SSMainForm
         AddHandler FormClosing, Sub(sender, args)
                                     If _running Is Nothing Then Return
                                     args.Cancel = True
-                                    AppendLog("Annulla e attendi la fine del controllo prima di chiudere.", LogLevel.Warning)
+                                    AppendLog(L10n.T("Annulla e attendi la fine del controllo prima di chiudere.", "Cancel and wait for the current operation before closing."), LogLevel.Warning)
                                 End Sub
         RenderCards()
         BeginThemeTracking()
         BeginPresenceTracking()
         If warning <> "" Then AppendLog(warning, LogLevel.Error)
-        If warning = "" Then AppendLog("Pronto. Seleziona i dispositivi da spegnere.", LogLevel.Information)
+        If warning = "" Then AppendLog(L10n.T("Pronto. Seleziona i dispositivi da spegnere.", "Ready. Select the devices to shut down."), LogLevel.Information)
     End Sub
 
     Private Function SectionPanel(title As String) As TableLayoutPanel
@@ -194,7 +220,7 @@ Partial Friend NotInheritable Class SSMainForm
         Next
         _cards.Controls.Clear()
         If _settings.Devices.Count = 0 Then
-            Dim empty = Caption("Nessun dispositivo. Usa Add per iniziare.", 12, Muted)
+            Dim empty = Caption(L10n.T("Nessun dispositivo. Usa Add per iniziare.", "No devices. Use Add to get started."), 12, Muted)
             empty.Dock = DockStyle.None
             empty.Width = 430
             empty.Height = 45
@@ -243,16 +269,16 @@ Partial Friend NotInheritable Class SSMainForm
         Dim tip As New ToolTip()
         AddHandler card.Disposed, Sub() tip.Dispose()
         Dim profile = FindProfile(device.ProfileId)
-        Dim endpoint = If(IsLocal(device), "Windows · PC locale", $"{profile.Label}  ·  {device.UserName}@{device.Host}:{device.Port}")
-        Dim badge = If(IsLocal(device), "Si spegne per ultimo se i remoti riescono",
-                       If(device.CredentialBlob Is Nothing, "Importa la chiave SSH",
-                          If(device.HostKeyFingerprint = "", "Verifica l’impronta SSH", "SSH configurato")))
+        Dim endpoint = If(IsLocal(device), L10n.T("Windows · PC locale", "Windows · Local PC"), $"{profile.Label}  ·  {device.UserName}@{device.Host}:{device.Port}")
+        Dim badge = If(IsLocal(device), L10n.T("Si spegne per ultimo se i remoti riescono", "Shuts down last if all remote devices succeed"),
+                       If(device.CredentialBlob Is Nothing, L10n.T("Importa la chiave SSH", "Import the SSH key"),
+                          If(device.HostKeyFingerprint = "", L10n.T("Verifica l’impronta SSH", "Verify the SSH fingerprint"), L10n.T("SSH configurato", "SSH configured"))))
         card.SetContent(IconImage(device), device.DisplayName, endpoint, badge, IsLocal(device) OrElse device.CredentialBlob IsNot Nothing)
         tip.SetToolTip(card, device.DisplayName & Environment.NewLine & endpoint)
 
         Dim pick As New GlassCheckBox With {.Text = "", .UseVisualStyleBackColor = False, .BackColor = Color.Transparent, .ForeColor = Ink, .AutoSize = False, .Anchor = AnchorStyles.Left,
                                        .Size = New Size(LogicalToDeviceUnits(16), LogicalToDeviceUnits(19)), .Margin = New Padding(4, 0, 0, 0),
-                                       .Checked = _selection.Contains(device.Id), .AccessibleName = "Includi " & device.DisplayName}
+                                       .Checked = _selection.Contains(device.Id), .AccessibleName = L10n.T("Includi ", "Include ") & device.DisplayName}
         card.SetSelected(pick.Checked)
         AddHandler pick.CheckedChanged, Sub()
                                             card.SetSelected(pick.Checked)
@@ -267,19 +293,7 @@ Partial Friend NotInheritable Class SSMainForm
         card.BindInclude(pick)
         card.SetColumnSpan(pick, 2)
         card.Tag = device.Id
-        Dim grip As New ReorderGrip()
-        grip.Width = LogicalToDeviceUnits(30)
-        grip.Margin = New Padding(0)
-        grip.Anchor = AnchorStyles.Right Or AnchorStyles.Top Or AnchorStyles.Bottom
-        grip.Cursor = Cursors.SizeAll
-        grip.Name = "order_" & device.Id.ToString("N")
-        grip.AccessibleName = "Riordina " & device.DisplayName
-        tip.SetToolTip(grip, "Trascina per riordinare, oppure usa le frecce")
-        AddHandler grip.PreviewKeyDown, Sub(sender, args)
-                                            If {Keys.Up, Keys.Down, Keys.Left, Keys.Right}.Contains(args.KeyCode) Then args.IsInputKey = True
-                                        End Sub
-        card.Controls.Add(grip, 2, 3)
-        card.SetColumnSpan(grip, 3)
+        card.Name = "order_" & device.Id.ToString("N")
 
         Dim remove As New CardActionButton(CardActionKind.Remove)
         Dim edit As New CardActionButton(CardActionKind.Edit)
@@ -290,12 +304,12 @@ Partial Friend NotInheritable Class SSMainForm
 
             entry.Margin = New Padding(2, 0, 0, 0)
         Next
-        remove.AccessibleName = "Elimina " & device.DisplayName
-        edit.AccessibleName = "Modifica " & device.DisplayName
-        ssh.AccessibleName = "Chiave SSH di " & device.DisplayName
-        tip.SetToolTip(remove, "Elimina")
-        tip.SetToolTip(edit, "Modifica")
-        tip.SetToolTip(ssh, "Chiave SSH e passphrase")
+        remove.AccessibleName = L10n.T("Elimina ", "Remove ") & device.DisplayName
+        edit.AccessibleName = L10n.T("Modifica ", "Edit ") & device.DisplayName
+        ssh.AccessibleName = L10n.T("Chiave SSH di ", "SSH key for ") & device.DisplayName
+        tip.SetToolTip(remove, L10n.T("Elimina", "Remove"))
+        tip.SetToolTip(edit, L10n.T("Modifica", "Edit"))
+        tip.SetToolTip(ssh, L10n.T("Chiave SSH e passphrase", "SSH key and passphrase"))
         AddHandler remove.Click, Sub() RemoveDevice(device)
         AddHandler edit.Click, Sub() EditDevice(device)
         AddHandler ssh.Click, Sub() EditSecrets(device)
@@ -303,7 +317,7 @@ Partial Friend NotInheritable Class SSMainForm
         card.Controls.Add(edit, 3, 0)
         card.Controls.Add(remove, 4, 0)
         card.ConnectHover()
-        DeviceReorder.BindCard(card, grip, _cards, AddressOf MoveDevice)
+        DeviceReorder.BindCard(card, _cards, AddressOf MoveDevice)
         Return card
     End Function
 
@@ -329,7 +343,7 @@ Partial Friend NotInheritable Class SSMainForm
     End Function
 
     Private Sub UpdateButtons()
-        _status.Text = If(_loadFailed, "Configurazione non leggibile", If(_running Is Nothing, $"{_selection.Count} selezionati", "Spegnimento in corso…"))
+        _status.Text = If(_loadFailed, L10n.T("Configurazione non leggibile", "Configuration unreadable"), If(_running Is Nothing, L10n.T($"{_selection.Count} selezionati", $"{_selection.Count} selected"), L10n.T("Spegnimento in corso…", "Shutting down…")))
         _add.Enabled = _running Is Nothing AndAlso Not _loadFailed
         _cards.Enabled = _running Is Nothing AndAlso Not _loadFailed
         _start.Enabled = _running Is Nothing AndAlso Not _loadFailed AndAlso _selection.Count > 0
@@ -354,14 +368,14 @@ Partial Friend NotInheritable Class SSMainForm
             RenderCards()
             PollPresence()
         Catch
-            MessageBox.Show(Me, "Impossibile salvare la configurazione. Nessuna modifica applicata.", "SmartShutdown",
+            MessageBox.Show(Me, L10n.T("Impossibile salvare la configurazione. Nessuna modifica applicata.", "Could not save the configuration. No changes were applied."), "SmartShutdown",
                             MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
     Private Sub RemoveDevice(device As DeviceDefinition)
-        If MessageBox.Show(Me, $"Rimuovere «{device.DisplayName}» e le credenziali salvate da SmartShutdown?",
-                           "Rimuovi dispositivo", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
+        If MessageBox.Show(Me, L10n.T($"Rimuovere «{device.DisplayName}» e le credenziali salvate da SmartShutdown?", $"Remove {device.DisplayName} and its saved credentials from SmartShutdown?"),
+                           L10n.T("Rimuovi dispositivo", "Remove device"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
         Commit(_settings.Devices.Where(Function(d) d.Id <> device.Id).ToList())
     End Sub
 
@@ -376,14 +390,14 @@ Partial Friend NotInheritable Class SSMainForm
     End Sub
 
     Private Shared Function NewDialog(title As String, Optional height As Integer = 360) As Form
-        Return New Form With {.Text = title, .ClientSize = New Size(525, height), .FormBorderStyle = FormBorderStyle.FixedDialog,
+        Return New Form With {.Text = title, .ClientSize = New Size(550, height), .FormBorderStyle = FormBorderStyle.FixedDialog,
                               .MaximizeBox = False, .MinimizeBox = False, .ShowInTaskbar = False, .StartPosition = FormStartPosition.CenterParent,
-                              .BackColor = Bg, .ForeColor = Ink, .Font = New Font("Segoe UI", 10), .AutoScaleMode = AutoScaleMode.Dpi}
+                              .BackColor = Bg, .ForeColor = Ink, .Font = New Font("Segoe UI", 10), .AutoScaleDimensions = New SizeF(96, 96), .AutoScaleMode = AutoScaleMode.Dpi}
     End Function
 
     Private Shared Function Fields(dialog As Form) As TableLayoutPanel
-        Dim panel As New TableLayoutPanel With {.Dock = DockStyle.Fill, .Padding = New Padding(18), .ColumnCount = 2, .AutoScroll = True}
-        panel.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 135))
+        Dim panel As New TableLayoutPanel With {.Dock = DockStyle.Fill, .Padding = New Padding(20, 17, 20, 14), .ColumnCount = 2, .AutoScroll = True, .GrowStyle = TableLayoutPanelGrowStyle.AddRows}
+        panel.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 132))
         panel.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
         dialog.Controls.Add(panel)
         Return panel
@@ -394,8 +408,11 @@ Partial Friend NotInheritable Class SSMainForm
         panel.RowCount += 1
         panel.RowStyles.Add(New RowStyle(SizeType.Absolute, height))
         panel.Controls.Add(Caption(label, 9.5F, Muted), 0, index)
-        field.Anchor = AnchorStyles.Left Or AnchorStyles.Right
-        panel.Controls.Add(field, 1, index)
+        Dim surface As Control = If(TypeOf field Is TextBox, New DialogInputFrame(DirectCast(field, TextBox)), field)
+        surface.Anchor = AnchorStyles.Left Or AnchorStyles.Right
+        surface.Margin = New Padding(0)
+        If label <> "" Then field.AccessibleName = label
+        panel.Controls.Add(surface, 1, index)
         Return index
     End Function
 
@@ -403,10 +420,21 @@ Partial Friend NotInheritable Class SSMainForm
         Return New TextBox With {.Text = value, .MaxLength = limit, .BackColor = Surface, .ForeColor = Ink, .BorderStyle = BorderStyle.FixedSingle}
     End Function
 
+    Private Shared Function DialogButton(value As String, Optional primary As Boolean = False) As Button
+        Dim b = MakeButton(value, primary)
+        b.MinimumSize = New Size(94, 34)
+        b.AutoSize = True
+        b.AutoSizeMode = AutoSizeMode.GrowAndShrink
+        b.Padding = New Padding(9, 0, 9, 0)
+        b.Margin = New Padding(0, 0, 7, 0)
+        Return b
+    End Function
+
     Private Shared Sub Buttons(dialog As Form, fieldsPanel As TableLayoutPanel, save As Button)
-        Dim cancel = MakeButton("Annulla")
+        Dim cancel = DialogButton(L10n.T("Annulla", "Cancel"))
         cancel.DialogResult = DialogResult.Cancel
-        Dim actions As New FlowLayoutPanel With {.FlowDirection = FlowDirection.RightToLeft, .WrapContents = False, .Height = 43}
+        Dim actions As New FlowLayoutPanel With {.FlowDirection = FlowDirection.RightToLeft, .WrapContents = False, .Height = 34}
+        save.Margin = New Padding(0)
         actions.Controls.Add(save)
         actions.Controls.Add(cancel)
         Row(fieldsPanel, "", actions, 50)
@@ -416,9 +444,9 @@ Partial Friend NotInheritable Class SSMainForm
 
     Private Sub EditDevice(original As DeviceDefinition)
         Dim draft = If(original Is Nothing, New DeviceDefinition With {.ProfileId = DeviceCatalog.Debian, .UserName = "root"}, original.Copy())
-        Using dialog = NewDialog(If(original Is Nothing, "Aggiungi dispositivo", "Modifica dispositivo"))
+        Using dialog = NewDialog(If(original Is Nothing, L10n.T("Aggiungi dispositivo", "Add device"), L10n.T("Modifica dispositivo", "Edit device")))
             Dim panel = Fields(dialog)
-            Dim kind As New ComboBox With {.DropDownStyle = ComboBoxStyle.DropDownList, .BackColor = Surface, .ForeColor = Ink}
+            Dim kind As New DialogProfilePicker With {.BackColor = Surface, .ForeColor = Ink}
             For Each profile In Profiles
                 If profile.Id <> DeviceCatalog.Windows OrElse IsLocal(draft) OrElse Not _settings.Devices.Any(Function(d) IsLocal(d)) Then
                     kind.Items.Add(profile)
@@ -428,20 +456,22 @@ Partial Friend NotInheritable Class SSMainForm
             If kind.SelectedIndex < 0 Then kind.SelectedIndex = 0
             Dim name = Input(draft.DisplayName, 64)
             Dim address = Input(draft.Host, 253)
-            Dim port As New NumericUpDown With {.Minimum = 1, .Maximum = 65535, .Value = Math.Clamp(draft.Port, 1, 65535),
-                                               .BackColor = Surface, .ForeColor = Ink}
+            Dim port = Input(Math.Clamp(draft.Port, 1, 65535).ToString(Globalization.CultureInfo.InvariantCulture), 5)
+            AddHandler port.KeyPress, Sub(sender, args)
+                                          If Not Char.IsControl(args.KeyChar) AndAlso (args.KeyChar < "0"c OrElse args.KeyChar > "9"c) Then args.Handled = True
+                                      End Sub
             Dim user = Input(draft.UserName, 64)
-            Dim iconButton = MakeButton(If(draft.IconPng Is Nothing, "Scegli icona…", "Cambia icona…"))
-            Dim clearIcon = MakeButton("Predefinita")
-            Dim icons As New FlowLayoutPanel With {.Height = 40, .WrapContents = False}
+            Dim iconButton = DialogButton(If(draft.IconPng Is Nothing, L10n.T("Scegli icona…", "Choose icon…"), L10n.T("Cambia icona…", "Change icon…")))
+            Dim clearIcon = DialogButton(L10n.T("Predefinita", "Default"))
+            Dim icons As New FlowLayoutPanel With {.Height = 34, .WrapContents = False}
             icons.Controls.Add(iconButton)
             icons.Controls.Add(clearIcon)
-            Row(panel, "Tipo", kind)
-            Row(panel, "Nome", name)
+            Row(panel, L10n.T("Tipo", "Type"), kind)
+            Row(panel, L10n.T("Nome", "Name"), name)
             Dim addressRow = Row(panel, "Host / IP", address)
-            Dim portRow = Row(panel, "Porta SSH", port)
-            Dim userRow = Row(panel, "Utente SSH", user)
-            Row(panel, "Icona", icons, 45)
+            Dim portRow = Row(panel, L10n.T("Porta SSH", "SSH port"), port)
+            Dim userRow = Row(panel, L10n.T("Utente SSH", "SSH user"), user)
+            Row(panel, L10n.T("Icona", "Icon"), icons, 45)
             Dim updateMode As Action = Sub()
                                            Dim local = DirectCast(kind.SelectedItem, DeviceProfile).Id = DeviceCatalog.Windows
                                            panel.SuspendLayout()
@@ -451,7 +481,7 @@ Partial Friend NotInheritable Class SSMainForm
                                                panel.GetControlFromPosition(1, fieldRow).Visible = Not local
                                            Next
                                            Dim size = dialog.ClientSize
-                                           size.Height = dialog.LogicalToDeviceUnits(If(local, 237, 360))
+                                           size.Height = dialog.LogicalToDeviceUnits(If(local, 239, 362))
                                            dialog.ClientSize = size
                                            panel.ResumeLayout(True)
                                        End Sub
@@ -459,36 +489,43 @@ Partial Friend NotInheritable Class SSMainForm
             updateMode()
             AddHandler clearIcon.Click, Sub()
                                             draft.IconPng = Nothing
-                                            iconButton.Text = "Scegli icona…"
+                                            iconButton.Text = L10n.T("Scegli icona…", "Choose icon…")
                                         End Sub
             AddHandler iconButton.Click, Sub()
-                                             Using picker As New OpenFileDialog With {.Filter = "Icone e immagini|*.ico;*.png;*.jpg;*.jpeg;*.bmp"}
+                                             Using picker As New OpenFileDialog With {.Filter = L10n.T("Icone e immagini|*.ico;*.png;*.jpg;*.jpeg;*.bmp", "Icons and images|*.ico;*.png;*.jpg;*.jpeg;*.bmp")}
                                                  If picker.ShowDialog(dialog) <> DialogResult.OK Then Return
                                                  Try
                                                      draft.IconPng = ImportIcon(picker.FileName)
-                                                     iconButton.Text = "Icona scelta"
+                                                     iconButton.Text = L10n.T("Icona scelta", "Icon selected")
                                                  Catch
-                                                     MessageBox.Show(dialog, "Immagine non valida o troppo grande (massimo 2 MB).")
+                                                     MessageBox.Show(dialog, L10n.T("Immagine non valida o troppo grande (massimo 2 MB).", "Invalid image or file larger than 2 MB."))
                                                  End Try
                                              End Using
                                          End Sub
-            Dim save = MakeButton("Salva", True)
+            Dim save = DialogButton(L10n.T("Salva", "Save"), True)
             Buttons(dialog, panel, save)
             AddHandler save.Click, Sub()
                                        draft.ProfileId = DirectCast(kind.SelectedItem, DeviceProfile).Id
                                        draft.DisplayName = name.Text.Trim()
                                        draft.Host = If(IsLocal(draft), "", address.Text.Trim())
-                                       draft.Port = Decimal.ToInt32(port.Value)
+                                       Dim portValue As Integer
+                                       If Not IsLocal(draft) AndAlso (Not Integer.TryParse(port.Text.Trim(), Globalization.NumberStyles.None,
+                                           Globalization.CultureInfo.InvariantCulture, portValue) OrElse portValue < 1 OrElse portValue > 65535) Then
+                                           MessageBox.Show(dialog, L10n.T("Inserisci una porta SSH tra 1 e 65535.", "Enter an SSH port between 1 and 65535."))
+                                           port.Focus()
+                                           Return
+                                       End If
+                                       draft.Port = If(IsLocal(draft), 22, portValue)
                                        draft.UserName = If(IsLocal(draft), "", user.Text.Trim())
                                        If draft.DisplayName = "" OrElse (Not IsLocal(draft) AndAlso
                                            (Uri.CheckHostName(draft.Host) = UriHostNameType.Unknown OrElse draft.UserName = "" OrElse draft.UserName.Any(AddressOf Char.IsWhiteSpace))) Then
-                                           MessageBox.Show(dialog, "Inserisci nome, indirizzo valido e utente SSH.")
+                                           MessageBox.Show(dialog, L10n.T("Inserisci nome, indirizzo valido e utente SSH.", "Enter a name, valid address and SSH user."))
                                            Return
                                        End If
                                        If Not IsLocal(draft) AndAlso _settings.Devices.Any(
                                            Function(d) d.Id <> draft.Id AndAlso Not IsLocal(d) AndAlso d.Port = draft.Port AndAlso
                                            String.Equals(d.Host, draft.Host, StringComparison.OrdinalIgnoreCase)) Then
-                                           MessageBox.Show(dialog, "Esiste già un dispositivo con questo indirizzo e porta.")
+                                           MessageBox.Show(dialog, L10n.T("Esiste già un dispositivo con questo indirizzo e porta.", "A device with this address and port already exists."))
                                            Return
                                        End If
                                        If IsLocal(draft) Then
@@ -542,31 +579,33 @@ Partial Friend NotInheritable Class SSMainForm
             Dim pass = Input("", 1024)
             pass.UseSystemPasswordChar = True
             Dim pin = Input(If(device.HostKeyFingerprint = "", "", "SHA256:" & device.HostKeyFingerprint), 100)
-            Dim replacePass As New CheckBox With {.Text = "Sostituisci passphrase (vuota = rimuovi)", .AutoSize = True, .ForeColor = Ink}
-            Dim fileButton = MakeButton("Importa…")
-            Dim forget = MakeButton("Rimuovi")
-            Dim keyStatus = Caption(If(device.CredentialBlob Is Nothing, "Nessuna chiave", "Chiave salvata"), 9, Muted)
-            keyStatus.Width = 108
+            Dim replacePass As New CheckBox With {.Text = L10n.T("Sostituisci passphrase (vuota = rimuovi)", "Replace passphrase (leave blank to remove)"), .AutoSize = True, .ForeColor = Ink}
+            Dim fileButton = MakeButton(L10n.T("Importa…", "Import…"))
+            Dim forget = DialogButton(L10n.T("Rimuovi", "Remove"))
+            Dim keyStatus = Caption(If(device.CredentialBlob Is Nothing, L10n.T("Nessuna chiave", "No key"), L10n.T("Chiave salvata", "Key saved")), 9, Muted)
+            keyStatus.AutoSize = True
             keyStatus.Dock = DockStyle.None
-            keyStatus.Height = 34
-            Dim controls As New FlowLayoutPanel With {.WrapContents = False, .Height = 41}
+            keyStatus.Margin = New Padding(0, 9, 0, 0)
+            Dim controls As New FlowLayoutPanel With {.WrapContents = False, .Height = 34}
             controls.Controls.Add(fileButton)
             controls.Controls.Add(forget)
             controls.Controls.Add(keyStatus)
             Dim keyBytes As Byte() = Nothing
             Dim removeKey = False
-            Row(panel, "Chiave privata", controls)
+            Row(panel, L10n.T("Chiave privata", "Private key"), controls)
             Row(panel, "Passphrase", pass)
             Row(panel, "", replacePass)
-            Dim probe = MakeButton("Rileva")
-            probe.Width = 86
-            Dim pinRow As New TableLayoutPanel With {.ColumnCount = 2, .RowCount = 1, .Height = 38}
+            Dim probe = DialogButton(L10n.T("Rileva", "Detect"))
+            probe.MinimumSize = New Size(84, 34)
+            probe.Margin = New Padding(8, 0, 0, 0)
+            Dim pinRow As New TableLayoutPanel With {.ColumnCount = 2, .RowCount = 1, .Height = 34}
             pinRow.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
-            pinRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 90))
-            pin.Anchor = AnchorStyles.Left Or AnchorStyles.Right
-            pinRow.Controls.Add(pin, 0, 0)
+            pinRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 102))
+            pin.AccessibleName = L10n.T("Impronta server", "Server fingerprint")
+            Dim pinFrame As New DialogInputFrame(pin) With {.Dock = DockStyle.Fill}
+            pinRow.Controls.Add(pinFrame, 0, 0)
             pinRow.Controls.Add(probe, 1, 0)
-            Row(panel, "Impronta server", pinRow)
+            Row(panel, L10n.T("Impronta server", "Server fingerprint"), pinRow)
             AddHandler probe.Click,
                 Async Sub()
                     probe.Enabled = False
@@ -575,24 +614,26 @@ Partial Friend NotInheritable Class SSMainForm
                         If dialog.IsDisposed OrElse Not ValidateFingerprint(found) Then Return
                         If MessageBox.Show(dialog,
                                            $"SHA256:{found}" & Environment.NewLine & Environment.NewLine &
-                                           "Confronta l'impronta con la chiave pubblica del server da una console fidata. Corrisponde?",
-                                           "Impronta SSH rilevata", MessageBoxButtons.YesNo,
+                                           L10n.T("Confronta l'impronta con la chiave pubblica del server da una console fidata. Corrisponde?", "Compare the fingerprint with the server’s public key from a trusted console. Does it match?"),
+                                           L10n.T("Impronta SSH rilevata", "SSH fingerprint detected"), MessageBoxButtons.YesNo,
                                            MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) = DialogResult.Yes Then
                             pin.Text = "SHA256:" & found
                         End If
                     Catch
-                        If Not dialog.IsDisposed Then MessageBox.Show(dialog, "Impossibile rilevare l'impronta. Controlla host, porta e connessione.")
+                        If Not dialog.IsDisposed Then MessageBox.Show(dialog, L10n.T("Impossibile rilevare l'impronta. Controlla host, porta e connessione.", "Could not detect the fingerprint. Check the host, port and connection."))
                     Finally
                         If Not dialog.IsDisposed Then probe.Enabled = True
                     End Try
                 End Sub
 
-            Dim fpHelp As New Label With {.Text = "Usa l’impronta SHA256 verificata sull’host (non la chiave privata). La chiave privata e la passphrase vengono copiate e cifrate per il tuo utente Windows.",
+            Dim fpHelp As New Label With {.Text = L10n.T("Usa l’impronta SHA256 verificata sull’host (non la chiave privata). La chiave privata e la passphrase vengono copiate e cifrate per il tuo utente Windows.", "Use the verified SHA256 fingerprint of the host, not the private key. The private key and passphrase are copied and encrypted for your Windows user."),
                                           .ForeColor = Muted, .Dock = DockStyle.Fill}
             Row(panel, "", fpHelp, 83)
+            fpHelp.Dock = DockStyle.Fill
+            fpHelp.Padding = New Padding(0, 12, 0, 0)
             AddHandler fileButton.Click, Sub()
-                                             Using picker As New OpenFileDialog With {.Title = "Importa chiave SSH privata",
-                                                                                      .Filter = "File chiave SSH|*.*"}
+                                             Using picker As New OpenFileDialog With {.Title = L10n.T("Importa chiave SSH privata", "Import SSH private key"),
+                                                                                      .Filter = L10n.T("File chiave SSH|*.*", "SSH key file|*.*")}
                                                  If picker.ShowDialog(dialog) <> DialogResult.OK Then Return
                                                  Try
                                                      Dim length = New FileInfo(picker.FileName).Length
@@ -602,9 +643,9 @@ Partial Friend NotInheritable Class SSMainForm
                                                      If keyBytes IsNot Nothing Then CryptographicOperations.ZeroMemory(keyBytes)
                                                      keyBytes = raw
                                                      removeKey = False
-                                                     keyStatus.Text = "Da salvare"
+                                                     keyStatus.Text = L10n.T("Da salvare", "Not saved yet")
                                                  Catch
-                                                     MessageBox.Show(dialog, "Il file non è leggibile o supera 256 KB.")
+                                                     MessageBox.Show(dialog, L10n.T("Il file non è leggibile o supera 256 KB.", "The file is unreadable or larger than 256 KB."))
                                                  End Try
                                              End Using
                                          End Sub
@@ -612,15 +653,15 @@ Partial Friend NotInheritable Class SSMainForm
                                          If keyBytes IsNot Nothing Then CryptographicOperations.ZeroMemory(keyBytes)
                                          keyBytes = Nothing
                                          removeKey = True
-                                         keyStatus.Text = "Da rimuovere"
+                                         keyStatus.Text = L10n.T("Da rimuovere", "Marked for removal")
                                      End Sub
             Dim result = device.Copy()
-            Dim save = MakeButton("Salva", True)
+            Dim save = DialogButton(L10n.T("Salva", "Save"), True)
             Buttons(dialog, panel, save)
             AddHandler save.Click, Sub()
                                        Dim fingerprint = NormalizeFingerprint(pin.Text)
                                        If fingerprint <> "" AndAlso Not ValidateFingerprint(fingerprint) Then
-                                           MessageBox.Show(dialog, "Impronta SHA256 non valida.")
+                                           MessageBox.Show(dialog, L10n.T("Impronta SHA256 non valida.", "Invalid SHA256 fingerprint."))
                                            Return
                                        End If
                                        Dim existing As StoredSecrets = Nothing
@@ -631,7 +672,7 @@ Partial Friend NotInheritable Class SSMainForm
                                                If device.CredentialBlob IsNot Nothing AndAlso keyBytes Is Nothing Then existing = SettingsStore.Unprotect(device)
                                                Dim bytes = If(keyBytes, existing?.PrivateKey)
                                                If bytes Is Nothing Then
-                                                   MessageBox.Show(dialog, "Importa prima una chiave privata.")
+                                                   MessageBox.Show(dialog, L10n.T("Importa prima una chiave privata.", "Import a private key first."))
                                                    Return
                                                End If
                                                Dim phrase = pass.Text
@@ -645,7 +686,7 @@ Partial Friend NotInheritable Class SSMainForm
                                            result.HostKeyFingerprint = fingerprint
                                            dialog.DialogResult = DialogResult.OK
                                        Catch
-                                           MessageBox.Show(dialog, "Chiave o passphrase non valida, oppure credenziali non decifrabili da questo utente. Nessuna modifica è stata salvata.")
+                                           MessageBox.Show(dialog, L10n.T("Chiave o passphrase non valida, oppure credenziali non decifrabili da questo utente. Nessuna modifica è stata salvata.", "Invalid key or passphrase, or these credentials cannot be decrypted by this user. No changes were saved."))
                                        Finally
                                            If existing?.PrivateKey IsNot Nothing Then CryptographicOperations.ZeroMemory(existing.PrivateKey)
                                            If existing IsNot Nothing Then existing.Passphrase = ""
@@ -679,23 +720,23 @@ Partial Friend NotInheritable Class SSMainForm
         Dim missing = selected.FirstOrDefault(Function(d) Not IsLocal(d) AndAlso
                                                    (d.CredentialBlob Is Nothing OrElse Not ValidateFingerprint(d.HostKeyFingerprint)))
         If missing IsNot Nothing Then
-            AppendLog($"{missing.DisplayName}: completa chiave e impronta SSH prima di avviare. Nessun comando inviato.", LogLevel.Error)
+            AppendLog(L10n.T($"{missing.DisplayName}: completa chiave e impronta SSH prima di avviare. Nessun comando inviato.", $"{missing.DisplayName}: add an SSH key and verify the fingerprint first. No command was sent."), LogLevel.Error)
             Return
         End If
-        Dim prompt = "Spegnere questi dispositivi?" & Environment.NewLine & Environment.NewLine &
+        Dim prompt = L10n.T("Spegnere questi dispositivi?", "Shut down these devices?") & Environment.NewLine & Environment.NewLine &
             String.Join(Environment.NewLine, selected.Select(Function(d) "• " & d.DisplayName))
         If local Then prompt &= Environment.NewLine & Environment.NewLine &
-            "Salva il lavoro aperto sul PC. Il PC verrà spento solo dopo la riuscita di tutti i dispositivi remoti."
-        If MessageBox.Show(Me, prompt, "Conferma spegnimento", MessageBoxButtons.YesNo,
+            L10n.T("Salva il lavoro aperto sul PC. Il PC verrà spento solo dopo la riuscita di tutti i dispositivi remoti.", "Save your open work. This PC will shut down only after all selected remote devices succeed.")
+        If MessageBox.Show(Me, prompt, L10n.T("Conferma spegnimento", "Confirm shutdown"), MessageBoxButtons.YesNo,
                            MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
         If selected.Any(Function(d) PresenceFor(d) <> DevicePresence.Online) Then
             SyncPresence()
-            AppendLog("Un dispositivo non è più raggiungibile. Nessun comando inviato.", LogLevel.Warning)
+            AppendLog(L10n.T("Un dispositivo non è più raggiungibile. Nessun comando inviato.", "A device is no longer reachable. No command was sent."), LogLevel.Warning)
             Return
         End If
         _running = New CancellationTokenSource()
         UpdateButtons()
-        AppendLog("Sequenza avviata.", LogLevel.Information)
+        AppendLog(L10n.T("Sequenza avviata.", "Shutdown sequence started."), LogLevel.Information)
         Dim service As New ShutdownService(AddressOf AppendLog)
         Try
             Dim localAttempted = False
@@ -703,20 +744,35 @@ Partial Friend NotInheritable Class SSMainForm
                                                      Function()
                                                          localAttempted = True
                                                          Return service.ShutdownLocalWindows()
-                                                     End Function, _running.Token)
+                                                     End Function, _running.Token, AddressOf ShowShutdownProgress)
             If ok Then
-                AppendLog("Sequenza completata.", LogLevel.Success)
+                AppendLog(L10n.T("Sequenza completata.", "Shutdown sequence completed."), LogLevel.Success)
             Else
-                AppendLog(If(local AndAlso Not localAttempted, "Sequenza interrotta o non verificata: il PC resta acceso. I comandi già inviati non vengono ritirati.",
-                             "Sequenza non completata. Controlla l’attività per i singoli dispositivi."), LogLevel.Warning)
+                AppendLog(If(local AndAlso Not localAttempted, L10n.T("Sequenza interrotta o non verificata: il PC resta acceso. I comandi già inviati non vengono ritirati.", "Sequence interrupted or unverified: this PC will stay on. Commands already sent cannot be withdrawn."),
+                             L10n.T("Sequenza non completata. Controlla l’attività per i singoli dispositivi.", "Shutdown sequence incomplete. Check the activity for each device.")), LogLevel.Warning)
             End If
         Catch
-            AppendLog("Sequenza interrotta da un errore imprevisto.", LogLevel.Error)
+            AppendLog(L10n.T("Sequenza interrotta da un errore imprevisto.", "An unexpected error interrupted the shutdown sequence."), LogLevel.Error)
         Finally
+            For Each card In _cards.Controls.OfType(Of GlassCard)()
+                card.SetWorking(False)
+            Next
             _running.Dispose()
             _running = Nothing
             UpdateButtons()
         End Try
+    End Sub
+
+    Friend Sub ShowShutdownProgress(device As DeviceDefinition, active As Boolean)
+        If IsDisposed Then Return
+        If InvokeRequired Then
+            BeginInvoke(New Action(Of DeviceDefinition, Boolean)(AddressOf ShowShutdownProgress), device, active)
+            Return
+        End If
+        Dim card = _cards.Controls.OfType(Of GlassCard)().FirstOrDefault(
+            Function(entry) TypeOf entry.Tag Is Guid AndAlso DirectCast(entry.Tag, Guid) = device.Id)
+        card?.SetWorking(active)
+        If active Then card?.Update()
     End Sub
 
     Private Sub AppendLog(message As String, level As LogLevel)

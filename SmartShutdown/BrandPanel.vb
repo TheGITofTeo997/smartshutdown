@@ -7,7 +7,8 @@ Imports System.Windows.Forms
 Friend NotInheritable Class BrandPanel
     Inherits Panel
 
-    Friend Shared ReadOnly Mark As Image = LoadMark()
+    Friend Shared ReadOnly Mark As Image = LoadMark("SmartShutdown.Brand.png")
+    Friend Shared ReadOnly BannerMark As Image = LoadMark("SmartShutdown.BrandSolid.png")
     Private _light As Boolean
     Friend Sub SetLight(value As Boolean)
         _light = value
@@ -18,8 +19,8 @@ Friend NotInheritable Class BrandPanel
         SetStyle(ControlStyles.OptimizedDoubleBuffer Or ControlStyles.ResizeRedraw, True)
     End Sub
 
-    Private Shared Function LoadMark() As Image
-        Using resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("SmartShutdown.Brand.png")
+    Private Shared Function LoadMark(name As String) As Image
+        Using resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)
             If resource Is Nothing Then Throw New InvalidOperationException("SmartShutdown logo resource missing.")
             Using source = Image.FromStream(resource)
                 Return New Bitmap(source, New Size(256, 256))

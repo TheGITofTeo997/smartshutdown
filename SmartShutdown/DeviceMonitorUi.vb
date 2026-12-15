@@ -74,8 +74,8 @@ Partial Friend NotInheritable Class SSMainForm
             For Each device In _settings.Devices.Where(Function(d) IsLocal(d))
                 localRemoved = _selection.Remove(device.Id) OrElse localRemoved
             Next
-            AppendLog(String.Join(", ", removed.Select(Function(d) d.DisplayName)) & ": non raggiungibile, deselezionato." &
-                      If(localRemoved, " Anche This PC è stato deselezionato per sicurezza.", ""), LogLevel.Warning)
+            AppendLog(String.Join(", ", removed.Select(Function(d) d.DisplayName)) & L10n.T(": non raggiungibile, deselezionato.", ": unreachable and deselected.") &
+                      If(localRemoved, L10n.T(" Anche This PC è stato deselezionato per sicurezza.", " This PC was also deselected for safety."), ""), LogLevel.Warning)
         End If
         Dim byId = _settings.Devices.ToDictionary(Function(d) d.Id)
         For Each card In _cards.Controls.OfType(Of GlassCard)()

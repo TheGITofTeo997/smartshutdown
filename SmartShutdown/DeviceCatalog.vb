@@ -22,7 +22,7 @@ Friend Module DeviceCatalog
     Friend ReadOnly Profiles As IReadOnlyList(Of DeviceProfile) = Array.AsReadOnly({
         New DeviceProfile(Debian, "Debian · SSH", "poweroff"),
         New DeviceProfile(Opnsense, "OPNsense · SSH", "8", "/usr/local/etc/rc.halt"),
-        New DeviceProfile(Windows, "Windows · This PC")
+        New DeviceProfile(Windows, L10n.T("Windows · Questo PC", "Windows · This PC"))
     })
 
     Friend Function FindProfile(profileId As String) As DeviceProfile

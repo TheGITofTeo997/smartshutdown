@@ -8,6 +8,7 @@ Friend NotInheritable Class GlassCard
 
     Private _spotlight As Point?
     Private _selectionActive As Boolean
+    Private _working As Boolean
     Private _deviceIcon As Image
     Private _deviceName As String = ""
     Private _endpoint As String = ""
@@ -24,12 +25,13 @@ Friend NotInheritable Class GlassCard
         _endpoint = endpoint
         _badge = badge
         _ready = ready
-        AccessibleDescription = endpoint & ". " & badge
+        UpdateAccessibleStatus()
         Invalidate()
     End Sub
 
     Protected Overrides Sub OnPaint(e As PaintEventArgs)
         MyBase.OnPaint(e)
+        PaintGrip(e.Graphics)
         Dim cols = GetColumnWidths()
         Dim rows = GetRowHeights()
         If rows.Length < 3 OrElse cols.Length < 3 Then Return
@@ -46,11 +48,24 @@ Friend NotInheritable Class GlassCard
                 Dim top = y + (rows(0) + rows(1) + rows(2) - ih) \ 2
                 Dim oldInterpolation = e.Graphics.InterpolationMode
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic
-                e.Graphics.DrawImage(_deviceIcon, New Rectangle(left, top, iw, ih))
+                Dim iconBounds As New Rectangle(left, top, iw, ih)
+                If _working Then
+                    Using faded As New Imaging.ImageAttributes()
+                        faded.SetColorMatrix(New Imaging.ColorMatrix(New Single()() {
+                            New Single() {0.30F, 0.30F, 0.30F, 0, 0},
+                            New Single() {0.59F, 0.59F, 0.59F, 0, 0},
+                            New Single() {0.11F, 0.11F, 0.11F, 0, 0},
+                            New Single() {0, 0, 0, 0.66F, 0},
+                            New Single() {0, 0, 0, 0, 1}}))
+                        e.Graphics.DrawImage(_deviceIcon, iconBounds, 0, 0, _deviceIcon.Width, _deviceIcon.Height, GraphicsUnit.Pixel, faded)
+                    End Using
+                Else
+                    e.Graphics.DrawImage(_deviceIcon, iconBounds)
+                End If
                 e.Graphics.InterpolationMode = oldInterpolation
             End If
         End If
-        Dim offline = _presence = DevicePresence.Offline
+        Dim offline = _working OrElse _presence = DevicePresence.Offline
         Dim ink = If(offline, If(_light, Color.FromArgb(75, 85, 88), Color.FromArgb(169, 180, 185)), If(_light, Color.FromArgb(23, 48, 52), Color.FromArgb(235, 243, 249)))
         Dim muted = If(_light, Color.FromArgb(55, 80, 83), Color.FromArgb(157, 176, 191))
         Dim accent = If(offline, muted, If(_light, Color.FromArgb(0, 103, 84), Color.FromArgb(106, 230, 190)))
@@ -67,7 +82,7 @@ Friend NotInheritable Class GlassCard
         y += rows(0)
         TextRenderer.DrawText(e.Graphics, _endpoint, _metaFont, New Rectangle(x, y, textWidth, rows(1)), muted, flags)
         y += rows(1)
-        TextRenderer.DrawText(e.Graphics, _badge, _badgeFont, New Rectangle(x, y, textWidth, rows(2)), If(_ready, accent, muted), flags)
+        TextRenderer.DrawText(e.Graphics, If(_working, L10n.T("Spegnimento in corso", "Shutting down"), _badge), _badgeFont, New Rectangle(x, y, textWidth, rows(2)), If(_ready AndAlso Not _working, accent, muted), flags)
         TextRenderer.DrawText(e.Graphics, IncludeCaption, _metaFont, IncludeTextBounds(), If(_presence = DevicePresence.Online, ink, muted), flags)
     End Sub
 
@@ -90,8 +105,8 @@ Friend NotInheritable Class GlassCard
 
     Friend ReadOnly Property IncludeCaption As String
         Get
-            Return If(_presence = DevicePresence.Offline, "Non raggiungibile",
-                      If(_presence = DevicePresence.Unknown, "In verifica…", "Includi"))
+            Return If(_presence = DevicePresence.Offline, L10n.T("Non raggiungibile", "Unreachable"),
+                      If(_presence = DevicePresence.Unknown, L10n.T("In verifica…", "Checking…"), L10n.T("Includi", "Include")))
         End Get
     End Property
 
@@ -126,17 +141,91 @@ Friend NotInheritable Class GlassCard
 
 
 
+    Friend ReadOnly Property GripBounds As Rectangle
+        Get
+            Dim rows = GetRowHeights()
+            If rows.Length < 4 Then Return Rectangle.Empty
+            Dim width = LogicalToDeviceUnits(30)
+            Return New Rectangle(ClientSize.Width - Padding.Right - width, Padding.Top + rows(0) + rows(1) + rows(2), width, rows(3))
+        End Get
+    End Property
+
+    Protected Overrides Function IsInputKey(keyData As Keys) As Boolean
+        Select Case keyData And Keys.KeyCode
+            Case Keys.Left, Keys.Right, Keys.Up, Keys.Down, Keys.Escape
+                Return True
+        End Select
+        Return MyBase.IsInputKey(keyData)
+    End Function
+
+    Protected Overrides Sub OnGotFocus(e As EventArgs)
+        MyBase.OnGotFocus(e)
+        Invalidate(GripBounds)
+    End Sub
+
+    Protected Overrides Sub OnLostFocus(e As EventArgs)
+        MyBase.OnLostFocus(e)
+        Invalidate(GripBounds)
+    End Sub
+
+    Protected Overrides Sub OnMouseMove(e As MouseEventArgs)
+        Cursor = If(Capture OrElse GripBounds.Contains(e.Location), Cursors.SizeAll, Cursors.Default)
+        MyBase.OnMouseMove(e)
+    End Sub
+
+    Protected Overrides Sub OnMouseLeave(e As EventArgs)
+        If Not Capture Then Cursor = Cursors.Default
+        MyBase.OnMouseLeave(e)
+    End Sub
+
+    Private Sub PaintGrip(g As Graphics)
+        Dim area = GripBounds
+        If area.IsEmpty Then Return
+        Dim state = g.Save()
+        Try
+            Dim x = area.Left + area.Width \ 2
+            Dim y = area.Top + area.Height \ 2
+            g.SmoothingMode = SmoothingMode.AntiAlias
+            Dim tint = If(SystemInformation.HighContrast, SystemColors.ControlLightLight, If(_light, Color.FromArgb(55, 80, 83), Color.FromArgb(157, 176, 191)))
+            Using p As New Pen(tint, Math.Max(1.35F, CSng(LogicalToDeviceUnits(1)))) With {.StartCap = LineCap.Round, .EndCap = LineCap.Round}
+                For i = -1 To 1
+                    Dim dy = LogicalToDeviceUnits(4) * i
+                    g.DrawLine(p, x - LogicalToDeviceUnits(5), y + dy, x + LogicalToDeviceUnits(5), y + dy)
+                Next
+            End Using
+            If Focused AndAlso ShowFocusCues Then ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(area, -2, -2))
+        Finally
+            g.Restore(state)
+        End Try
+    End Sub
+
+    Friend Sub SetWorking(value As Boolean)
+        If _working = value Then Return
+        _working = value
+        UpdateAccessibleStatus()
+        SetSpotlight(Nothing)
+        InvalidateGlass()
+    End Sub
+
+    Private Sub UpdateAccessibleStatus()
+        Dim info = If(_working, L10n.T("Spegnimento in corso", "Shutting down"),
+                      If(_presence = DevicePresence.Online, L10n.T("Online", "Online"),
+                         If(_presence = DevicePresence.Offline, L10n.T("Non raggiungibile", "Unreachable"),
+                            L10n.T("In verifica", "Checking"))))
+        AccessibleDescription = _endpoint & ". " & _badge & ". " & info & ". " &
+            L10n.T("Per riordinare, trascina la maniglia o usa le frecce.", "To reorder, drag the grip or use the arrow keys.")
+    End Sub
+
     Friend Sub SetPresence(value As DevicePresence)
         If _presence = value Then Return
         _presence = value
-        Dim status = If(value = DevicePresence.Online, "Online", If(value = DevicePresence.Offline, "Non raggiungibile", "In verifica"))
-        AccessibleDescription = _endpoint & ". " & _badge & ". " & status
+        UpdateAccessibleStatus()
         If value = DevicePresence.Offline Then SetSpotlight(Nothing)
         InvalidateGlass()
     End Sub
 
     Friend Sub PulsePresence(value As Single)
-        If _presence <> DevicePresence.Online OrElse Math.Abs(_presencePulse - value) < 0.045F Then Return
+        If Not _working AndAlso (_presence <> DevicePresence.Online OrElse Math.Abs(_presencePulse - value) < 0.045F) Then Return
         _presencePulse = value
         Dim area = GetDot()
         area.Inflate(LogicalToDeviceUnits(6), LogicalToDeviceUnits(6))
@@ -155,6 +244,23 @@ Friend NotInheritable Class GlassCard
     Private Sub PaintPresence(g As Graphics)
         Dim area = GetDot()
         If area.IsEmpty Then Return
+        If _working Then
+            area.Inflate(LogicalToDeviceUnits(2), LogicalToDeviceUnits(2))
+            Dim state = g.Save()
+            Try
+                g.SmoothingMode = SmoothingMode.AntiAlias
+                Dim ink = If(SystemInformation.HighContrast, SystemColors.ControlLightLight,
+                             If(_light, Color.FromArgb(53, 78, 82), Color.FromArgb(194, 214, 218)))
+                Using track As New Pen(Color.FromArgb(65, ink), LogicalToDeviceUnits(2)),
+                      arc As New Pen(ink, LogicalToDeviceUnits(2)) With {.StartCap = LineCap.Round, .EndCap = LineCap.Round}
+                    g.DrawEllipse(track, area)
+                    g.DrawArc(arc, area, CSng((Environment.TickCount64 Mod 900) * 0.4), 238)
+                End Using
+            Finally
+                g.Restore(state)
+            End Try
+            Return
+        End If
         Dim online = _presence = DevicePresence.Online
         Dim dotColor = If(online, If(_light, Color.FromArgb(0, 133, 87), Color.FromArgb(108, 249, 167)),
             If(_presence = DevicePresence.Offline, If(_light, Color.FromArgb(181, 56, 61), Color.FromArgb(255, 128, 132)),
@@ -182,7 +288,8 @@ Friend NotInheritable Class GlassCard
 
     Public Sub New()
         SetStyle(ControlStyles.SupportsTransparentBackColor Or ControlStyles.OptimizedDoubleBuffer Or
-                 ControlStyles.AllPaintingInWmPaint Or ControlStyles.ResizeRedraw, True)
+                 ControlStyles.AllPaintingInWmPaint Or ControlStyles.ResizeRedraw Or ControlStyles.Selectable, True)
+        TabStop = True
         BackColor = Color.Transparent
     End Sub
 
@@ -209,7 +316,7 @@ Friend NotInheritable Class GlassCard
     End Sub
 
     Friend Sub SetSpotlight(location As Point?)
-        If SystemInformation.HighContrast OrElse _presence = DevicePresence.Offline OrElse Not Enabled OrElse
+        If SystemInformation.HighContrast OrElse _working OrElse _presence = DevicePresence.Offline OrElse Not Enabled OrElse
             (location.HasValue AndAlso Not ClientRectangle.Contains(location.Value)) Then location = Nothing
         If Nullable.Equals(_spotlight, location) Then Return
         _spotlight = location
@@ -224,7 +331,7 @@ Friend NotInheritable Class GlassCard
     Private Sub InvalidateGlass()
         Invalidate()
         For Each child As Control In Controls
-            If TypeOf child Is ReorderGrip OrElse TypeOf child Is GlassCheckBox Then child.Invalidate()
+            If TypeOf child Is GlassCheckBox Then child.Invalidate()
         Next
     End Sub
 
@@ -256,7 +363,7 @@ Friend NotInheritable Class GlassCard
         Try
             g.SmoothingMode = SmoothingMode.AntiAlias
             Dim bounds As New Rectangle(0, 0, ClientSize.Width - 1, ClientSize.Height - 1)
-            Dim offline = _presence = DevicePresence.Offline
+            Dim offline = _working OrElse _presence = DevicePresence.Offline
             Dim hovered = _spotlight.HasValue AndAlso Not offline
             Using shape = RoundCorners(bounds, Math.Min(LogicalToDeviceUnits(13), bounds.Height \ 2)),
                   baseFill As New LinearGradientBrush(bounds, If(offline, If(_light, Color.FromArgb(231, 234, 232), Color.FromArgb(46, 51, 56)), If(_light, Color.White, Color.FromArgb(43, 61, 70))), If(offline, If(_light, Color.FromArgb(216, 223, 219), Color.FromArgb(36, 43, 49)), If(_light, Color.FromArgb(224, 242, 235), Color.FromArgb(24, 39, 49))), LinearGradientMode.ForwardDiagonal)
@@ -303,55 +410,6 @@ Friend NotInheritable Class GlassCard
         path.CloseFigure()
         Return path
     End Function
-End Class
-
-Friend NotInheritable Class ReorderGrip
-    Inherits Control
-
-    Public Sub New()
-        SetStyle(ControlStyles.UserPaint Or ControlStyles.Selectable Or ControlStyles.AllPaintingInWmPaint Or
-                 ControlStyles.OptimizedDoubleBuffer Or ControlStyles.Opaque, True)
-        TabStop = True
-        AccessibleRole = AccessibleRole.Grip
-    End Sub
-
-    Protected Overrides Function IsInputKey(keyData As Keys) As Boolean
-        Select Case keyData And Keys.KeyCode
-            Case Keys.Left, Keys.Right, Keys.Up, Keys.Down, Keys.Escape
-                Return True
-        End Select
-        Return MyBase.IsInputKey(keyData)
-    End Function
-
-    Protected Overrides Sub OnGotFocus(e As EventArgs)
-        MyBase.OnGotFocus(e)
-        Invalidate()
-    End Sub
-
-    Protected Overrides Sub OnLostFocus(e As EventArgs)
-        MyBase.OnLostFocus(e)
-        Invalidate()
-    End Sub
-
-    Protected Overrides Sub OnPaint(e As PaintEventArgs)
-        DirectCast(Parent, GlassCard).PaintChildBackdrop(e.Graphics, Location)
-        Dim g = e.Graphics
-        g.SmoothingMode = SmoothingMode.AntiAlias
-        Dim x = ClientSize.Width \ 2
-        Dim y = ClientSize.Height \ 2
-        Using pen As New Pen(ForeColor, Math.Max(1.35F, CSng(LogicalToDeviceUnits(1)))) With {
-            .StartCap = LineCap.Round, .EndCap = LineCap.Round
-        }
-            For i = -1 To 1
-                Dim dy = LogicalToDeviceUnits(4) * i
-                g.DrawLine(pen, x - LogicalToDeviceUnits(5), y + dy, x + LogicalToDeviceUnits(5), y + dy)
-            Next
-        End Using
-        If Focused AndAlso ShowFocusCues Then
-            Dim area = Rectangle.Inflate(ClientRectangle, -2, -2)
-            If area.Width > 0 AndAlso area.Height > 0 Then ControlPaint.DrawFocusRectangle(g, area)
-        End If
-    End Sub
 End Class
 
 Friend NotInheritable Class GlassCheckBox

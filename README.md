@@ -18,13 +18,17 @@
 1. Download the portable Windows x64 ZIP from **Releases**, extract it, and run `SmartShutdown.exe`. No installer or separate .NET runtime is required. The executable is unsigned.
 2. Select **Add** and choose a profile. Windows (This PC) needs only a name and an optional icon; SSH fields are shown only for remote devices. Use the pencil to change details or choose a custom icon.
 3. On each remote device card, open the key menu. Import its SSH private key, enter its passphrase if needed, and verify the server's SHA-256 fingerprint. The detect button retrieves the fingerprint without logging in; compare it with a trusted source before accepting it.
-4. Select the devices you want to shut down, review the confirmation, and start. Nothing is selected by default. The fixed-size window keeps a scrollable device list for larger fleets. Cards have a pointer-following glass highlight. Drag the three-line handle to reorder the cards; a preview of the entire card follows the pointer. You can also focus the handle and use the arrow keys. The theme button in the footer switches between Light, Dark and Follow Windows. Both preferences are saved.
+4. Select the devices you want to shut down, review the confirmation, and start. Nothing is selected by default. The fixed-size window keeps a scrollable device list for larger fleets. Cards have a pointer-following glass highlight. Drag the three-line handle to reorder the cards; a preview of the entire card follows the pointer. You can also focus the handle and use the arrow keys. The theme button in the footer switches between Light, Dark and Follow Windows. Card order and theme preferences are saved. Click the Activity heading to hide the log without clearing it. The device currently shutting down is dimmed and shows a spinner.
 
 <img src="docs/images/add-device.png" alt="Add device dialog showing the device profile and SSH settings" width="510">
 
 <img src="docs/images/add-windows.png" alt="Add Windows dialog with a name and optional icon, without SSH settings" width="510">
 
-*The screenshots use fictional devices and example addresses. The current app interface is in Italian.*
+*The screenshots use fictional devices and example addresses. The app and its own activity messages follow the Windows display language: Italian on Italian Windows, English otherwise.*
+
+## Updates
+
+At startup, SmartShutdown checks this repository for a newer stable release. You can also check from **Updates** in the footer. If an update is available, approve the prompt and choose where to save the new portable EXE. The app verifies the download against the SHA-256 digest published by GitHub; it never replaces or runs the EXE automatically. Close the current app before switching to the new executable. Your saved devices and credentials stay in place.
 
 ## Device profiles
 

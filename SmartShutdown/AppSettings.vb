@@ -28,7 +28,7 @@ Friend NotInheritable Class SettingsStore
     Public Function Load() As AppSettings
         If Not File.Exists(_path) Then
             Return New AppSettings With {.Devices = New List(Of DeviceDefinition) From {
-                New DeviceDefinition With {.DisplayName = "This PC", .ProfileId = DeviceCatalog.Windows}
+                New DeviceDefinition With {.DisplayName = L10n.T("Questo PC", "This PC"), .ProfileId = DeviceCatalog.Windows}
             }}
         End If
         Dim config = JsonSerializer.Deserialize(Of AppSettings)(File.ReadAllText(_path))
@@ -36,7 +36,7 @@ Friend NotInheritable Class SettingsStore
             config.Devices.Any(Function(d) d Is Nothing OrElse d.Id = Guid.Empty OrElse FindProfile(d.ProfileId) Is Nothing) OrElse
             config.Devices.Select(Function(d) d.Id).Distinct().Count() <> config.Devices.Count OrElse
             config.Devices.Where(Function(d) IsLocal(d)).Count() > 1 Then
-            Throw New InvalidDataException("Unsupported or damaged SmartShutdown device list.")
+            Throw New InvalidDataException(L10n.T("Elenco dispositivi di SmartShutdown danneggiato o non supportato.", "Unsupported or damaged SmartShutdown device list."))
         End If
         Return config
     End Function
@@ -70,13 +70,13 @@ Friend NotInheritable Class SettingsStore
 
     Public Shared Function Unprotect(device As DeviceDefinition) As StoredSecrets
         If device.CredentialBlob Is Nothing OrElse device.CredentialBlob.Length = 0 Then
-            Throw New InvalidOperationException("No SSH key has been saved for this host.")
+            Throw New InvalidOperationException(L10n.T("Non è stata salvata una chiave SSH per questo dispositivo.", "No SSH key has been saved for this host."))
         End If
         Dim clear = ProtectedData.Unprotect(device.CredentialBlob, Entropy(device.Id), DataProtectionScope.CurrentUser)
         Try
             Dim secret = JsonSerializer.Deserialize(Of StoredSecrets)(clear)
             If secret Is Nothing OrElse secret.PrivateKey Is Nothing OrElse secret.PrivateKey.Length = 0 Then
-                Throw New InvalidDataException("Missing SSH key in credential record.")
+                Throw New InvalidDataException(L10n.T("La chiave SSH manca nelle credenziali salvate.", "Missing SSH key in credential record."))
             End If
             Return secret
         Finally

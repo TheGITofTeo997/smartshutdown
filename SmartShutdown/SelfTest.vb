@@ -9,6 +9,7 @@ Imports System.Windows.Forms
 
 Friend Module SelfTest
     Public Sub Run()
+        SmartUpdateTests.Run()
         Dim folder = Path.Combine(Path.GetTempPath(), "smartshutdown-test-" & Guid.NewGuid().ToString("N"))
         Try
             Dim pathName = Path.Combine(folder, "test-devices.json")
@@ -68,6 +69,8 @@ Friend Module SelfTest
                 Check(Not cancelled AndAlso calls.Count = 0, "cancel before local")
             End Using
 
+            CheckProgress(deb, router, local)
+
             ' Construct and lay out the real product window using only the isolated fixture.
             Using form As New SSMainForm(store)
                 form.CreateControl()
@@ -80,6 +83,52 @@ Friend Module SelfTest
         Finally
             If Directory.Exists(folder) Then Directory.Delete(folder, True)
         End Try
+    End Sub
+
+    Private Sub CheckProgress(deb As DeviceDefinition, router As DeviceDefinition, local As DeviceDefinition)
+        Dim events As New List(Of String)
+        Dim observe As Action(Of DeviceDefinition, Boolean) =
+            Sub(device, started) events.Add(device.ProfileId & If(started, "+", "-"))
+        Dim finishLocal As Func(Of Boolean) =
+            Function()
+                events.Add("local")
+                Return True
+            End Function
+        Dim ok = ShutdownSequence.RunAsync({local, router, deb},
+                                           Function(d, token)
+                                               events.Add(d.ProfileId)
+                                               Return Task.FromResult(True)
+                                           End Function, finishLocal, CancellationToken.None, observe).GetAwaiter().GetResult()
+        Check(ok AndAlso events.SequenceEqual({deb.ProfileId & "+", deb.ProfileId, deb.ProfileId & "-",
+            router.ProfileId & "+", router.ProfileId, router.ProfileId & "-", local.ProfileId & "+", "local", local.ProfileId & "-"}),
+            "progress brackets actual starts and stops in shutdown order")
+
+        events.Clear()
+        Dim failed = ShutdownSequence.RunAsync({local, router, deb}, Function(d, token) Task.FromResult(False),
+                                               finishLocal, CancellationToken.None, observe).GetAwaiter().GetResult()
+        Check(Not failed AndAlso events.SequenceEqual({deb.ProfileId & "+", deb.ProfileId & "-"}),
+              "progress finishes the failed device and does not start skipped devices")
+
+        events.Clear()
+        Using cts As New CancellationTokenSource()
+            Dim cancelled = ShutdownSequence.RunAsync({local, deb}, Function(d, token)
+                                                                        cts.Cancel()
+                                                                        Return Task.FromResult(False)
+                                                                    End Function, finishLocal, cts.Token, observe).GetAwaiter().GetResult()
+            Check(Not cancelled AndAlso events.SequenceEqual({deb.ProfileId & "+", deb.ProfileId & "-"}),
+                  "progress clears the cancelled device without starting local")
+        End Using
+
+        events.Clear()
+        Dim raised = False
+        Try
+            ShutdownSequence.RunAsync({deb}, Function(d, token) Task.FromException(Of Boolean)(New IOException("simulated failure")),
+                                      finishLocal, CancellationToken.None, observe).GetAwaiter().GetResult()
+        Catch ex As IOException
+            raised = True
+        End Try
+        Check(raised AndAlso events.SequenceEqual({deb.ProfileId & "+", deb.ProfileId & "-"}),
+              "progress clears even if the device procedure throws")
     End Sub
 
     Private Sub Check(condition As Boolean, label As String)

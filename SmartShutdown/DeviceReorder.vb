@@ -4,7 +4,8 @@ Imports System.Linq
 Imports System.Windows.Forms
 
 Friend Module DeviceReorder
-    Public Sub BindCard(card As Control, handle As Control, list As FlowLayoutPanel, move As Action(Of Guid, Guid?, Boolean))
+    Public Sub BindCard(card As GlassCard, list As FlowLayoutPanel, move As Action(Of Guid, Guid?, Boolean))
+        Dim handle As Control = card
         Dim start As Point? = Nothing
         Dim offset As Point
         Dim preview As CardPreview = Nothing
@@ -34,7 +35,8 @@ Friend Module DeviceReorder
                                          End If
                                      End Sub
         AddHandler handle.MouseDown, Sub(sender, e)
-                                         If e.Button <> MouseButtons.Left OrElse Not TypeOf card.Tag Is Guid Then Return
+                                         If e.Button <> MouseButtons.Left OrElse Not TypeOf card.Tag Is Guid OrElse
+                                            Not card.GripBounds.Contains(e.Location) Then Return
                                          handle.Focus()
                                          Dim screenPoint = handle.PointToScreen(e.Location)
                                          start = screenPoint
@@ -55,7 +57,7 @@ Friend Module DeviceReorder
                                              If owner Is Nothing Then Return
                                              Dim snapshot As New Bitmap(card.Width, card.Height, PixelFormat.Format24bppRgb)
                                              Try
-                                                 DirectCast(card, GlassCard).SetSpotlight(Nothing)
+                                                 card.SetSpotlight(Nothing)
                                                  card.DrawToBitmap(snapshot, New Rectangle(Point.Empty, card.Size))
                                                  preview = New CardPreview(snapshot, p - New Size(offset))
                                                  preview.Show(owner)

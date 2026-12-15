@@ -39,7 +39,7 @@ Partial Friend NotInheritable Class SSMainForm
         _themeButton.Name = "ThemeButton"
         footer.Controls.Add(_themeButton, 1, 0)
         Dim tip As New ToolTip()
-        tip.SetToolTip(_themeButton, "Tema: chiaro, scuro o sistema")
+        tip.SetToolTip(_themeButton, L10n.T("Tema: chiaro, scuro o sistema", "Theme: light, dark or system"))
         AddHandler _themeButton.Disposed, Sub() tip.Dispose()
         AddHandler _themeButton.Click, Sub() ShowThemes()
     End Sub
@@ -47,7 +47,7 @@ Partial Friend NotInheritable Class SSMainForm
     Private Sub ShowThemes()
         _themeMenu?.Dispose()
         _themeMenu = New ContextMenuStrip With {.ShowCheckMargin = True, .ShowImageMargin = False}
-        For Each optionPair In {("system", "Segui il sistema"), ("light", "Chiaro"), ("dark", "Scuro")}
+        For Each optionPair In {("system", L10n.T("Segui il sistema", "Follow Windows")), ("light", L10n.T("Chiaro", "Light")), ("dark", L10n.T("Scuro", "Dark"))}
             Dim mode = optionPair.Item1
             Dim item As New ToolStripMenuItem(optionPair.Item2) With {.Checked = mode = AppTheme.Normalize(_settings.ThemeMode)}
             AddHandler item.Click, Sub() SaveThemeMode(mode)
@@ -62,7 +62,7 @@ Partial Friend NotInheritable Class SSMainForm
             Try
                 _store.Save(New AppSettings With {.Devices = _settings.Devices, .ThemeMode = mode})
             Catch
-                MessageBox.Show(Me, "Impossibile salvare la preferenza del tema.", "SmartShutdown",
+                MessageBox.Show(Me, L10n.T("Impossibile salvare la preferenza del tema.", "Could not save your theme preference."), "SmartShutdown",
                                 MessageBoxButtons.OK, MessageBoxIcon.Error)
                 Return
             End Try
@@ -131,8 +131,6 @@ Partial Friend NotInheritable Class SSMainForm
         ElseIf TypeOf control Is TextBox OrElse TypeOf control Is ComboBox OrElse TypeOf control Is NumericUpDown Then
             control.BackColor = surfaceColor
             control.ForeColor = textColor
-        ElseIf TypeOf control Is ReorderGrip Then
-            control.ForeColor = mutedColor
         ElseIf TypeOf control Is Button Then
             Dim button = DirectCast(control, Button)
             Dim primary = TypeOf button.Tag Is Boolean AndAlso CBool(button.Tag)
@@ -169,7 +167,7 @@ Friend NotInheritable Class ThemeIconButton
 
     Friend Sub SetMode(mode As String)
         _mode = mode
-        AccessibleName = "Tema: " & If(mode = "light", "chiaro", If(mode = "dark", "scuro", "sistema"))
+        AccessibleName = L10n.T("Tema: ", "Theme: ") & If(mode = "light", L10n.T("chiaro", "light"), If(mode = "dark", L10n.T("scuro", "dark"), L10n.T("sistema", "system")))
         Invalidate()
     End Sub
 

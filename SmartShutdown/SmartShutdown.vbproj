@@ -14,9 +14,9 @@
     <AssemblyDescription>Portable device shutdown manager</AssemblyDescription>
     <Company>i0nic1ty Network</Company>
     <Product>SmartShutdown</Product>
-    <Version>2.0.8</Version>
-    <FileVersion>2.0.8.0</FileVersion>
-    <AssemblyVersion>2.0.8.0</AssemblyVersion>
+    <Version>2.1.0</Version>
+    <FileVersion>2.1.0.0</FileVersion>
+    <AssemblyVersion>2.1.0.0</AssemblyVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <HighDpiMode>PerMonitorV2</HighDpiMode>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -26,6 +26,7 @@
   <ItemGroup>
     <PackageReference Include="SSH.NET" Version="2026.0.0" />
     <EmbeddedResource Include="Brand.png" LogicalName="SmartShutdown.Brand.png" />
+    <EmbeddedResource Include="..\docs\images\smartshutdown-logo-solid.png" LogicalName="SmartShutdown.BrandSolid.png" />
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="My Project\**\*.vb" />
