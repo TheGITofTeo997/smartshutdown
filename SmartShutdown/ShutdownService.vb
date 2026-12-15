@@ -40,71 +40,209 @@ Friend NotInheritable Class ShutdownService
     Public Async Function ShutdownRemoteAsync(device As DeviceDefinition, token As CancellationToken) As Task(Of Boolean)
         Dim profile = FindProfile(device.ProfileId)
         If profile Is Nothing OrElse IsLocal(device) OrElse profile.Commands.Count = 0 Then Return False
-        If String.IsNullOrEmpty(device.HostKeyFingerprint) Then
-            _log(L10n.T($"{device.DisplayName}: verifica l’impronta del server nelle impostazioni SSH prima di avviare.", $"{device.DisplayName}: pin the server fingerprint in SSH keys before starting."), LogLevel.Error)
+        If Not SSMainForm.ValidateFingerprint(If(device.HostKeyFingerprint, "")) Then
+            _log(L10n.T($"{device.DisplayName}: verifica l'impronta del server nelle impostazioni SSH prima di avviare.", $"{device.DisplayName}: pin the server fingerprint in SSH keys before starting."), LogLevel.Error)
             Return False
         End If
         Try
-            Dim completed = Await Task.Run(
-                Function()
+            Await Task.Run(
+                Sub()
                     token.ThrowIfCancellationRequested()
-                    Dim secret = SettingsStore.Unprotect(device)
+                    Dim passwords = SettingsStore.UnprotectPasswords(device)
                     Try
-                        Using keyStream As New MemoryStream(secret.PrivateKey, False),
-                              key As PrivateKeyFile = If(String.IsNullOrEmpty(secret.Passphrase),
-                                                        New PrivateKeyFile(keyStream),
-                                                        New PrivateKeyFile(keyStream, secret.Passphrase))
-                            Dim info As New ConnectionInfo(device.Host, device.Port, device.UserName,
-                                                           New PrivateKeyAuthenticationMethod(device.UserName, key)) With {
-                                .Timeout = TimeSpan.FromSeconds(10)
-                            }
-                            Dim mismatch = False
-                            Using client As New SshClient(info)
-                                AddHandler client.HostKeyReceived,
-                                    Sub(sender, args)
-                                        args.CanTrust = String.Equals(NormalizeFingerprint(args.FingerPrintSHA256),
-                                                                      device.HostKeyFingerprint, StringComparison.Ordinal)
-                                        mismatch = Not args.CanTrust
-                                    End Sub
-                                Try
-                                    client.Connect()
-                                Catch When mismatch
-                                    Throw New InvalidOperationException(L10n.T("L’impronta del server non corrisponde a quella salvata. Connessione rifiutata.", "Server fingerprint differs from the saved one. Connection rejected."))
-                                End Try
-                                For i = 0 To profile.Commands.Count - 1
-                                    token.ThrowIfCancellationRequested()
-                                    Using command = client.CreateCommand(profile.Commands(i))
-                                        command.CommandTimeout = TimeSpan.FromSeconds(15)
-                                        command.Execute()
-                                        Dim status = command.ExitStatus
-                                        If status Is Nothing OrElse status.Value <> 0 Then
-                                            ' The OPNsense profile tries the console menu token before the halt.
-                                            ' A nonzero menu-token exit on a shell is expected; the halt itself must succeed.
-                                            If device.ProfileId = DeviceCatalog.Opnsense AndAlso i = 0 AndAlso status.HasValue Then
-                                                _log(L10n.T($"{device.DisplayName}: il comando del menu ha restituito {status.Value}; proseguo con il comando di spegnimento.", $"{device.DisplayName}: menu command returned {status.Value}; continuing with the existing halt command."), LogLevel.Information)
-                                            Else
-                                                Throw New InvalidOperationException(L10n.T("Il comando di spegnimento non ha restituito un codice di uscita valido.", "Shutdown command did not return a successful exit status."))
-                                            End If
-                                        End If
-                                    End Using
-                                Next
-                                Return True
+                        If device.CredentialBlob IsNot Nothing AndAlso device.CredentialBlob.Length > 0 Then
+                            ' Never fall back to password authentication after rejecting a configured key.
+                            Dim secret = SettingsStore.Unprotect(device)
+                            Try
+                                Using keyStream As New MemoryStream(secret.PrivateKey, False),
+                                      key As PrivateKeyFile = If(String.IsNullOrEmpty(secret.Passphrase),
+                                                                New PrivateKeyFile(keyStream),
+                                                                New PrivateKeyFile(keyStream, secret.Passphrase))
+                                    ExecuteRemote(device, profile, New PrivateKeyAuthenticationMethod(device.UserName, key), passwords.SudoPassword, token)
+                                End Using
+                            Finally
+                                CryptographicOperations.ZeroMemory(secret.PrivateKey)
+                                secret.Passphrase = ""
+                            End Try
+                        ElseIf Not String.IsNullOrEmpty(passwords.SshPassword) Then
+                            Using auth As New PasswordAuthenticationMethod(device.UserName, passwords.SshPassword)
+                                ExecuteRemote(device, profile, auth, passwords.SudoPassword, token)
                             End Using
-                        End Using
+                        Else
+                            Throw New RemoteShutdownException(L10n.T("Nessuna chiave o password SSH configurata.", "No SSH key or SSH password configured."))
+                        End If
                     Finally
-                        CryptographicOperations.ZeroMemory(secret.PrivateKey)
-                        secret.Passphrase = ""
+                        passwords.SshPassword = ""
+                        passwords.SudoPassword = ""
                     End Try
-                End Function, token)
-            If Not completed Then Return False
+                End Sub, token)
+            token.ThrowIfCancellationRequested()
             Return Await WaitForDeviceShutdownAsync(device, token)
         Catch ex As OperationCanceledException
             _log(L10n.T($"{device.DisplayName}: operazione annullata; un comando già inviato non può essere ritirato.", $"{device.DisplayName}: cancelled; a command already sent cannot be withdrawn."), LogLevel.Warning)
+        Catch ex As RemoteShutdownException
+            ' Only messages we construct ourselves may be logged for credential-bearing operations.
+            _log($"{device.DisplayName}: {ex.Message}", LogLevel.Error)
+        Catch ex As Renci.SshNet.Common.SshAuthenticationException
+            _log(L10n.T($"{device.DisplayName}: autenticazione SSH rifiutata.", $"{device.DisplayName}: SSH authentication rejected."), LogLevel.Error)
         Catch ex As Exception
-            _log(L10n.T($"{device.DisplayName}: impossibile verificare lo spegnimento ({ex.Message}).", $"{device.DisplayName}: shutdown could not be verified ({ex.Message})."), LogLevel.Error)
+            _log(L10n.T($"{device.DisplayName}: impossibile verificare lo spegnimento. Controlla la connessione e le credenziali.", $"{device.DisplayName}: shutdown could not be verified. Check the connection and credentials."), LogLevel.Error)
         End Try
         Return False
     End Function
+
+    Private Sub ExecuteRemote(device As DeviceDefinition, profile As DeviceProfile, authentication As AuthenticationMethod,
+                              sudoPassword As String, token As CancellationToken)
+        Dim info As New ConnectionInfo(device.Host, device.Port, device.UserName, authentication) With {
+            .Timeout = TimeSpan.FromSeconds(10)
+        }
+        Dim mismatch = False
+        Using client As New SshClient(info)
+            AddHandler client.HostKeyReceived,
+                Sub(sender, args)
+                    args.CanTrust = String.Equals(NormalizeFingerprint(args.FingerPrintSHA256),
+                                                  device.HostKeyFingerprint, StringComparison.Ordinal)
+                    mismatch = Not args.CanTrust
+                End Sub
+            Try
+                client.Connect()
+            Catch When mismatch
+                Throw New RemoteShutdownException(L10n.T("L'impronta del server non corrisponde a quella salvata. Connessione rifiutata.",
+                                                         "Server fingerprint differs from the saved one. Connection rejected."))
+            End Try
+            token.ThrowIfCancellationRequested()
+            If Not String.IsNullOrEmpty(sudoPassword) Then
+                ExecutePrivilegedShutdown(client, profile.Id, sudoPassword, token)
+                Return
+            End If
+
+            For i = 0 To profile.Commands.Count - 1
+                token.ThrowIfCancellationRequested()
+                Using command = client.CreateCommand(profile.Commands(i))
+                    command.CommandTimeout = TimeSpan.FromSeconds(15)
+                    command.ExecuteAsync(token).GetAwaiter().GetResult()
+                    Dim status = command.ExitStatus
+                    If status Is Nothing OrElse status.Value <> 0 Then
+                        ' Preserve the existing OPNsense menu-token attempt for legacy profiles only.
+                        If device.ProfileId = DeviceCatalog.Opnsense AndAlso i = 0 AndAlso status.HasValue Then
+                            _log(L10n.T($"{device.DisplayName}: il comando del menu ha restituito {status.Value}; proseguo con il comando di spegnimento.",
+                                        $"{device.DisplayName}: menu command returned {status.Value}; continuing with the existing halt command."), LogLevel.Information)
+                        Else
+                            Throw ShutdownNotAcknowledged()
+                        End If
+                    End If
+                End Using
+            Next
+        End Using
+    End Sub
+
+    Friend Shared Function PrivilegedShutdownCommand(profileId As String) As String
+        Select Case profileId
+            Case DeviceCatalog.Debian, DeviceCatalog.Asustor
+                Return "/sbin/poweroff"
+            Case DeviceCatalog.Opnsense
+                Return "/usr/local/etc/rc.halt"
+            Case Else
+                Return Nothing
+        End Select
+    End Function
+
+    Private Shared Sub ExecutePrivilegedShutdown(client As SshClient, profileId As String, password As String, token As CancellationToken)
+        Dim powerOff = PrivilegedShutdownCommand(profileId)
+        If powerOff Is Nothing Then Throw ShutdownNotAcknowledged()
+
+        ' Ask the pinned host for its effective UID, not what the user typed as a login name.
+        Dim uid As UInteger
+        Using identity = client.CreateCommand("id -u")
+            identity.CommandTimeout = TimeSpan.FromSeconds(10)
+            identity.ExecuteAsync(token).GetAwaiter().GetResult()
+            If identity.ExitStatus.GetValueOrDefault(-1) <> 0 OrElse
+                Not UInteger.TryParse(identity.Result.Trim(), Globalization.NumberStyles.None, Globalization.CultureInfo.InvariantCulture, uid) Then
+                Throw New RemoteShutdownException(L10n.T("Impossibile verificare l'utente remoto.", "Could not verify the remote user."))
+            End If
+        End Using
+        token.ThrowIfCancellationRequested()
+        If uid = 0UI Then
+            Using direct = client.CreateCommand(powerOff)
+                direct.CommandTimeout = TimeSpan.FromSeconds(15)
+                direct.ExecuteAsync(token).GetAwaiter().GetResult()
+                If direct.ExitStatus.GetValueOrDefault(-1) <> 0 Then Throw ShutdownNotAcknowledged()
+            End Using
+            Return
+        End If
+
+        If password.IndexOfAny({ChrW(0), ChrW(10), ChrW(13)}) >= 0 Then
+            Throw New RemoteShutdownException(L10n.T("Password sudo non valida.", "Invalid sudo password."))
+        End If
+        ' Q does not repeat within this marker. It uses only shell-safe characters.
+        Dim marker = "Q" & Guid.NewGuid().ToString("N") & ":"
+        Using command = client.CreateCommand("sudo -S -k -p " & marker & " -- " & powerOff)
+            command.CommandTimeout = TimeSpan.FromSeconds(15)
+            Dim execution = command.ExecuteAsync(token)
+            Dim input As Stream = Nothing
+            If Not execution.IsCompleted Then
+                Try
+                    input = command.CreateInputStream()
+                Catch ex As InvalidOperationException When execution.IsCompleted
+                    ' The NOPASSWD or denied command may have completed before opening stdin.
+                End Try
+            End If
+            If input IsNot Nothing Then
+                Using input
+                    Dim prompted = Task.Run(Function() ReadSudoPrompt(command.ExtendedOutputStream, marker), token).
+                        WaitAsync(TimeSpan.FromSeconds(15), token).GetAwaiter().GetResult()
+                    token.ThrowIfCancellationRequested()
+                    ' Send once, only after sudo itself prompts on stderr. A NOPASSWD invocation
+                    ' receives no password, and shutdown programs will never get a leftover line.
+                    If prompted AndAlso Not execution.IsCompleted Then
+                        Dim buffer(System.Text.Encoding.UTF8.GetByteCount(password)) As Byte
+                        Try
+                            Dim count = System.Text.Encoding.UTF8.GetBytes(password, 0, password.Length, buffer, 0)
+                            buffer(count) = 10
+                            input.Write(buffer, 0, count + 1)
+                        Finally
+                            CryptographicOperations.ZeroMemory(buffer)
+                        End Try
+                    End If
+                End Using
+            End If
+            execution.WaitAsync(TimeSpan.FromSeconds(15), token).GetAwaiter().GetResult()
+            If command.ExitStatus.GetValueOrDefault(-1) <> 0 Then
+                Throw New RemoteShutdownException(L10n.T("Spegnimento con sudo non confermato. Controlla password e permessi; non viene effettuato un secondo tentativo.",
+                                                         "Shutdown through sudo was not confirmed. Check the password and permissions; no retry is attempted."))
+            End If
+        End Using
+    End Sub
+
+    Friend Shared Function ReadSudoPrompt(errorStream As Stream, marker As String) As Boolean
+        Dim expected = System.Text.Encoding.ASCII.GetBytes(marker)
+        Dim matched = 0
+        ' Bound scanning even if an SSH server sends excessive stderr; never log that output.
+        For index = 0 To 4095
+            Dim value = errorStream.ReadByte()
+            If value < 0 Then Return False
+            If value = expected(matched) Then
+                matched += 1
+                If matched = expected.Length Then Return True
+            Else
+                matched = If(value = expected(0), 1, 0)
+            End If
+        Next
+        Return False
+    End Function
+
+    Private Shared Function ShutdownNotAcknowledged() As RemoteShutdownException
+        Return New RemoteShutdownException(L10n.T("Il comando di spegnimento non ha restituito un codice di uscita valido.",
+                                                  "Shutdown command did not return a successful exit status."))
+    End Function
+
+    Private NotInheritable Class RemoteShutdownException
+        Inherits Exception
+
+        Public Sub New(message As String)
+            MyBase.New(message)
+        End Sub
+    End Class
 
     Public Function ShutdownLocalWindows() As Boolean
         Try

@@ -47,6 +47,7 @@ Friend NotInheritable Class DeviceDefinition
     Public Property UserName As String = ""
     Public Property IconPng As Byte()
     Public Property CredentialBlob As Byte()
+    Public Property PasswordBlob As Byte()
     Public Property HostKeyFingerprint As String = ""
 
     Public Function Copy() As DeviceDefinition

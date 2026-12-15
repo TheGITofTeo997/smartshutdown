@@ -36,12 +36,12 @@ At startup, SmartShutdown checks this repository for a newer stable release. You
 | --- | --- | --- |
 | Debian | Remote, over SSH | Requests a graceful system power-off. |
 | OPNsense | Remote, over SSH | Runs the appliance shutdown procedure. |
-| ASUSTOR ADM | Remote, over SSH | Requests normal power-off with `/sbin/poweroff`; non-root accounts must be allowed to run `sudo -n /sbin/poweroff`. |
+| ASUSTOR ADM | Remote, over SSH | Requests normal power-off with `/sbin/poweroff`; non-root accounts need sudo permission for `/sbin/poweroff`. |
 | Windows (This PC) | Local | Shuts down the Windows PC running SmartShutdown. |
 
 Remote accounts need permission to shut down their device. Configure that on the host. SmartShutdown does not grant remote privileges or install an agent.
 
-For ASUSTOR ADM, [set up SSH key access](https://www.asustor.com/en-gb/online/College_topic?topic=124) and pin the server fingerprint before using the preset. The NAS must expose `/sbin/poweroff` and permit the SSH account to request it without a password prompt. Do not grant general passwordless sudo just for this preset. Firmware and account policies vary; try the NAS alone before including it in a sequence with This PC.
+For ASUSTOR ADM, [set up SSH key access](https://www.asustor.com/en-gb/online/College_topic?topic=124) and pin the server fingerprint before using the preset. The NAS must expose `/sbin/poweroff` and permit the SSH account to request it. Leave **sudo password** blank for direct or passwordless shutdown, or provide it if sudo asks for the account password. Do not grant general passwordless sudo just for this preset. Firmware and account policies vary; try the NAS alone before including it in a sequence with This PC.
 
 ## Device reachability
 
@@ -57,7 +57,7 @@ Remote verification checks both the command result and subsequent reachability. 
 
 ## Storage and credentials
 
-Each host has its own private key and optional passphrase. Both are encrypted at rest using Windows DPAPI for the current Windows user. SmartShutdown pins the verified server identity and refuses a different key. The app does not modify the source key file.
+Each SSH host can use a private key with an optional passphrase, or a password if the host permits password authentication. A saved key takes priority; SmartShutdown does not fall back to a password if that key is rejected. The **SSH password** and **sudo password** are separate optional fields in Add/Edit Device. The latter is for non-root accounts that must authenticate with sudo for the preset shutdown command. Secrets are encrypted at rest using Windows DPAPI for the current Windows user. Changing a host's address, port or username does not carry its saved passwords to the new endpoint. SmartShutdown pins the verified server identity and refuses a different key. The app does not modify the source key file.
 
 The executable is portable; the device list is stored in `%LOCALAPPDATA%\SmartShutdown\devices.v2.json`. Encrypted credentials are not designed to move with the EXE to another Windows account. See [SECURITY.md](SECURITY.md).
 

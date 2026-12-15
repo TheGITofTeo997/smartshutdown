@@ -32,11 +32,31 @@ Friend Module SelfTest
                   Not nasCommands(0).Contains(" -f"), "ADM native, noninteractive shutdown command")
             Dim secret = New StoredSecrets With {.PrivateKey = Encoding.UTF8.GetBytes("test-private-key-7462"), .Passphrase = "test-passphrase-8955"}
             deb.CredentialBlob = SettingsStore.Protect(deb.Id, secret)
+            Dim passwords As New StoredPasswords With {
+                .SshPassword = "synthetic-ssh-password-357", .SudoPassword = "synthetic-sudo-password-748"}
+            nas.PasswordBlob = SettingsStore.ProtectPasswords(nas, passwords)
             config.Devices.AddRange({deb, router, nas})
             store.Save(config)
             Dim json = File.ReadAllText(pathName)
             Check(Not json.Contains(secret.Passphrase) AndAlso Not json.Contains("test-private-key") AndAlso
                   Not json.Contains(Convert.ToBase64String(secret.PrivateKey)), "plaintext not serialized")
+            Check(Not json.Contains(passwords.SshPassword) AndAlso Not json.Contains(passwords.SudoPassword), "passwords not serialized in plaintext")
+            Dim savedNas = store.Load().Devices.Single(Function(d) d.Id = nas.Id)
+            Dim restoredPasswords = SettingsStore.UnprotectPasswords(savedNas)
+            Check(savedNas.CredentialBlob Is Nothing AndAlso SettingsStore.HasSshCredential(savedNas) AndAlso
+                  restoredPasswords.SshPassword = passwords.SshPassword AndAlso restoredPasswords.SudoPassword = passwords.SudoPassword,
+                  "password-only login and sudo round trip")
+            Dim otherUser = savedNas.Copy()
+            otherUser.UserName = "someone-else"
+            Check(Not SettingsStore.HasSshCredential(otherUser), "passwords bound to username and endpoint")
+            otherUser = savedNas.Copy()
+            otherUser.Host = "192.0.2.35"
+            Check(Not SettingsStore.HasSshCredential(otherUser), "passwords cannot be loaded on a changed endpoint")
+            Dim sudoOnly = nas.Copy()
+            sudoOnly.PasswordBlob = SettingsStore.ProtectPasswords(sudoOnly, New StoredPasswords With {.SudoPassword = passwords.SudoPassword})
+            Check(Not SettingsStore.HasSshCredential(sudoOnly), "sudo-only record cannot sign in")
+            Check(SettingsStore.ProtectPasswords(nas, New StoredPasswords()) Is Nothing, "blank passwords remove the record")
+            Check(Not SettingsStore.ValidPassword("abc" & vbLf & "def"), "no multiline sudo password")
             Dim restored = SettingsStore.Unprotect(store.Load().Devices.Single(Function(d) d.Id = deb.Id))
             Check(restored.Passphrase = secret.Passphrase AndAlso restored.PrivateKey.SequenceEqual(secret.PrivateKey), "round trip")
             Dim swapped = deb.Copy()
@@ -83,6 +103,17 @@ Friend Module SelfTest
                                                                      End Function, stopLocal, CancellationToken.None).GetAwaiter().GetResult()
             Check(Not failedNas AndAlso calls.SequenceEqual({DeviceCatalog.Asustor}), "unverified ADM shutdown keeps local PC on")
             Check(store.Load().Devices.Any(Function(d) d.ProfileId = DeviceCatalog.Asustor), "ADM preset round trip")
+            Check(ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Debian) = "/sbin/poweroff" AndAlso
+                  ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Asustor) = "/sbin/poweroff" AndAlso
+                  ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Opnsense) = "/usr/local/etc/rc.halt" AndAlso
+                  ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Windows) Is Nothing, "fixed sudo preset commands")
+            Using matching As New MemoryStream(Encoding.ASCII.GetBytes("message:Q0123abcd:")),
+                  unexpected As New MemoryStream(Encoding.ASCII.GetBytes("Password:")),
+                  tooLong As New MemoryStream(Encoding.ASCII.GetBytes(New String("a"c, 4096) & "Q0123abcd:"))
+                Check(ShutdownService.ReadSudoPrompt(matching, "Q0123abcd:"), "recognize sudo-specific prompt")
+                Check(Not ShutdownService.ReadSudoPrompt(unexpected, "Q0123abcd:"), "ignore unrelated prompt")
+                Check(Not ShutdownService.ReadSudoPrompt(tooLong, "Q0123abcd:"), "bound sudo stderr scanning")
+            End Using
             CheckProgress(deb, router, local)
 
             ' Construct and lay out the real product window using only the isolated fixture.

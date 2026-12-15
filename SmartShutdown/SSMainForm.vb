@@ -20,7 +20,7 @@ Partial Friend NotInheritable Class SSMainForm
 
     Private ReadOnly _store As SettingsStore
     Private ReadOnly _settings As AppSettings
-    Private ReadOnly _cards As New FlowLayoutPanel()
+    Private ReadOnly _cards As New ThemedCardList()
     Private ReadOnly _log As New RichTextBox()
     Private ReadOnly _selection As New HashSet(Of Guid)()
     Private ReadOnly _add As Button
@@ -106,7 +106,7 @@ Partial Friend NotInheritable Class SSMainForm
         _cards.Padding = New Padding(2, 0, 0, 0)
         _cards.Margin = New Padding(0)
         _cards.BackColor = Surface
-        targets.Controls.Add(_cards, 0, 1)
+        targets.Controls.Add(_cards.WrapWithTrack(), 0, 1)
         layout.Controls.Add(targets, 0, 1)
         AddHandler _cards.ClientSizeChanged, Sub() ResizeCards()
 
@@ -284,6 +284,7 @@ Partial Friend NotInheritable Class SSMainForm
         _cards.ResumeLayout()
         ResizeCards()
         If position > 0 Then _cards.AutoScrollPosition = New Point(0, position)
+        _cards.RefreshTrack()
         SyncPresence()
     End Sub
 
@@ -342,10 +343,11 @@ Partial Friend NotInheritable Class SSMainForm
         AddHandler card.Disposed, Sub() tip.Dispose()
         Dim profile = FindProfile(device.ProfileId)
         Dim endpoint = If(IsLocal(device), L10n.T("Windows · PC locale", "Windows · Local PC"), $"{profile.Label}  ·  {device.UserName}@{device.Host}:{device.Port}")
+        Dim hasLogin = Not IsLocal(device) AndAlso SettingsStore.HasSshCredential(device)
         Dim badge = If(IsLocal(device), L10n.T("Si spegne per ultimo se i remoti riescono", "Shuts down last if all remote devices succeed"),
-                       If(device.CredentialBlob Is Nothing, L10n.T("Importa la chiave SSH", "Import the SSH key"),
+                       If(Not hasLogin, L10n.T("Configura l'accesso SSH", "Set up SSH credentials"),
                           If(device.HostKeyFingerprint = "", L10n.T("Verifica l’impronta SSH", "Verify the SSH fingerprint"), L10n.T("SSH configurato", "SSH configured"))))
-        card.SetContent(IconImage(device), device.DisplayName, endpoint, badge, IsLocal(device) OrElse device.CredentialBlob IsNot Nothing)
+        card.SetContent(IconImage(device), device.DisplayName, endpoint, badge, IsLocal(device) OrElse hasLogin)
         tip.SetToolTip(card, device.DisplayName & Environment.NewLine & endpoint)
 
         card.SetSelected(_selection.Contains(device.Id))
@@ -509,6 +511,58 @@ Partial Friend NotInheritable Class SSMainForm
         dialog.CancelButton = cancel
     End Sub
 
+    Private NotInheritable Class PasswordEditor
+        Public Property Entry As TextBox
+        Public Property RowControl As Control
+        Public Property ClearRequested As Boolean
+        Public ReadOnly Property Changed As Boolean
+            Get
+                Return ClearRequested OrElse Entry.TextLength > 0
+            End Get
+        End Property
+        Public Function Value(previous As String) As String
+            If ClearRequested Then Return ""
+            Return If(Entry.TextLength = 0, previous, Entry.Text)
+        End Function
+    End Class
+
+    Private Shared Function OptionalPassword(label As String, saved As Boolean) As PasswordEditor
+        Dim field = Input("", 1024)
+        field.AccessibleName = label
+        field.UseSystemPasswordChar = True
+        field.PlaceholderText = If(saved, L10n.T("Salvata (vuoto = mantieni)", "Saved (blank = keep)"),
+                                       L10n.T("Facoltativa", "Optional"))
+        Dim frame As New DialogInputFrame(field) With {.Dock = DockStyle.Fill}
+        Dim editor As New PasswordEditor With {.Entry = field, .RowControl = frame}
+        If Not saved Then Return editor
+        Dim clear = DialogButton(L10n.T("Rimuovi", "Remove"))
+        clear.AccessibleName = L10n.T("Rimuovi ", "Remove ") & label
+        clear.Height = 34
+        clear.Dock = DockStyle.Fill
+        clear.Margin = New Padding(8, 0, 0, 0)
+        Dim row As New TableLayoutPanel With {.ColumnCount = 2, .RowCount = 1, .Height = 34}
+        row.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
+        row.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        row.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
+        row.Controls.Add(frame, 0, 0)
+        row.Controls.Add(clear, 1, 0)
+        editor.RowControl = row
+        AddHandler clear.Click, Sub()
+                                    field.Clear()
+                                    editor.ClearRequested = True
+                                    field.PlaceholderText = L10n.T("Verrà rimossa", "Will be removed")
+                                    clear.Enabled = False
+                                End Sub
+        AddHandler field.TextChanged, Sub()
+                                          If field.TextLength > 0 Then
+                                              editor.ClearRequested = False
+                                              clear.Enabled = True
+                                              field.PlaceholderText = L10n.T("Salvata (vuoto = mantieni)", "Saved (blank = keep)")
+                                          End If
+                                      End Sub
+        Return editor
+    End Function
+
     Private Sub EditDevice(original As DeviceDefinition)
         Dim draft = If(original Is Nothing, New DeviceDefinition With {.ProfileId = DeviceCatalog.Debian, .UserName = "root"}, original.Copy())
         Using dialog = NewDialog(If(original Is Nothing, L10n.T("Aggiungi dispositivo", "Add device"), L10n.T("Modifica dispositivo", "Edit device")))
@@ -528,6 +582,30 @@ Partial Friend NotInheritable Class SSMainForm
                                           If Not Char.IsControl(args.KeyChar) AndAlso (args.KeyChar < "0"c OrElse args.KeyChar > "9"c) Then args.Handled = True
                                       End Sub
             Dim user = Input(draft.UserName, 64)
+            Dim savedSsh = False
+            Dim savedSudo = False
+            Dim passwordsUnreadable = False
+            If original IsNot Nothing AndAlso original.PasswordBlob IsNot Nothing Then
+                Try
+                    Dim info = SettingsStore.UnprotectPasswords(original)
+                    savedSsh = info.SshPassword.Length <> 0
+                    savedSudo = info.SudoPassword.Length <> 0
+                    info.SshPassword = ""
+                    info.SudoPassword = ""
+                Catch ex As Exception When TypeOf ex Is CryptographicException OrElse TypeOf ex Is IO.InvalidDataException OrElse TypeOf ex Is System.Text.Json.JsonException
+                    passwordsUnreadable = True
+                    savedSsh = True
+                    savedSudo = True
+                End Try
+            End If
+            Dim ssh = OptionalPassword(L10n.T("Password SSH", "SSH password"), savedSsh)
+            Dim sudo = OptionalPassword(L10n.T("Password sudo", "Sudo password"), savedSudo)
+            Dim passwordHelp = Caption(If(passwordsUnreadable,
+                L10n.T("Credenziali illeggibili: sostituisci o rimuovi entrambe.", "Unreadable credentials: replace or remove both."),
+                If(draft.CredentialBlob IsNot Nothing,
+                L10n.T("La chiave SSH ha la precedenza sulla password SSH.", "The saved key takes priority over the SSH password."),
+                L10n.T("SSH per l'accesso; sudo solo per lo spegnimento.", "SSH for sign-in; sudo only for shutdown."))), 9, Muted)
+            passwordHelp.Height = 27
             Dim iconButton = DialogButton(If(draft.IconPng Is Nothing, L10n.T("Scegli icona…", "Choose icon…"), L10n.T("Cambia icona…", "Change icon…")))
             Dim clearIcon = DialogButton(L10n.T("Predefinita", "Default"))
             Dim icons As New FlowLayoutPanel With {.Height = 34, .WrapContents = False}
@@ -538,17 +616,20 @@ Partial Friend NotInheritable Class SSMainForm
             Dim addressRow = Row(panel, "Host / IP", address, uniform:=True)
             Dim portRow = Row(panel, L10n.T("Porta SSH", "SSH port"), port, uniform:=True)
             Dim userRow = Row(panel, L10n.T("Utente SSH", "SSH user"), user, uniform:=True)
+            Dim sshRow = Row(panel, L10n.T("Password SSH", "SSH password"), ssh.RowControl, uniform:=True)
+            Dim sudoRow = Row(panel, L10n.T("Password sudo", "Sudo password"), sudo.RowControl, uniform:=True)
+            Dim passwordHelpRow = Row(panel, "", passwordHelp, uniform:=True)
             Row(panel, L10n.T("Icona", "Icon"), icons, uniform:=True)
             Dim updateMode As Action = Sub()
                                            Dim local = DirectCast(kind.SelectedItem, DeviceProfile).Id = DeviceCatalog.Windows
                                            panel.SuspendLayout()
-                                           For Each fieldRow In {addressRow, portRow, userRow}
+                                           For Each fieldRow In {addressRow, portRow, userRow, sshRow, sudoRow, passwordHelpRow}
                                                panel.GetControlFromPosition(0, fieldRow).Visible = Not local
                                                panel.GetControlFromPosition(1, fieldRow).Visible = Not local
                                            Next
                                            panel.ResumeLayout(True)
                                            Dim size = dialog.ClientSize
-                                           size.Height = dialog.LogicalToDeviceUnits(If(local, 210, 334))
+                                           size.Height = dialog.LogicalToDeviceUnits(If(local, 210, 448))
                                            dialog.ClientSize = size
                                        End Sub
             Dim previousDefault As String = "root"
@@ -604,15 +685,50 @@ Partial Friend NotInheritable Class SSMainForm
                                        End If
                                        If IsLocal(draft) Then
                                            draft.CredentialBlob = Nothing
+                                           draft.PasswordBlob = Nothing
                                            draft.HostKeyFingerprint = ""
-                                       ElseIf original IsNot Nothing AndAlso
-                                           (Not String.Equals(original.Host, draft.Host, StringComparison.OrdinalIgnoreCase) OrElse original.Port <> draft.Port) Then
-                                           draft.HostKeyFingerprint = ""
+                                       Else
+                                           Dim endpointChanged = original IsNot Nothing AndAlso
+                                               (Not String.Equals(original.Host, draft.Host, StringComparison.OrdinalIgnoreCase) OrElse original.Port <> draft.Port)
+                                           Dim identityChanged = endpointChanged OrElse (original IsNot Nothing AndAlso original.UserName <> draft.UserName)
+                                           If endpointChanged Then draft.HostKeyFingerprint = ""
+                                           If Not SettingsStore.ValidPassword(ssh.Entry.Text) OrElse Not SettingsStore.ValidPassword(sudo.Entry.Text) Then
+                                               MessageBox.Show(dialog, L10n.T("Le password non possono contenere ritorni a capo o caratteri nulli.", "Passwords cannot contain line breaks or null characters."))
+                                               Return
+                                           End If
+                                           If identityChanged AndAlso original.PasswordBlob IsNot Nothing AndAlso
+                                               (Not ssh.Changed OrElse Not sudo.Changed) AndAlso
+                                               MessageBox.Show(dialog, L10n.T("Hai cambiato indirizzo, porta o utente. Le password precedenti che non hai reinserito saranno rimosse. Continuare?",
+                                                                             "You changed the address, port or user. Saved passwords you did not re-enter will be removed. Continue?"),
+                                                               "SmartShutdown", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
+                                           If identityChanged OrElse ssh.Changed OrElse sudo.Changed Then
+                                               Dim previous As New StoredPasswords()
+                                               Try
+                                                   If Not identityChanged AndAlso original IsNot Nothing AndAlso Not (ssh.Changed AndAlso sudo.Changed) Then
+                                                       previous = SettingsStore.UnprotectPasswords(original)
+                                                   End If
+                                                   previous.SshPassword = ssh.Value(previous.SshPassword)
+                                                   previous.SudoPassword = sudo.Value(previous.SudoPassword)
+                                                   draft.PasswordBlob = SettingsStore.ProtectPasswords(draft, previous)
+                                               Catch
+                                                   MessageBox.Show(dialog, L10n.T("Impossibile salvare le password. Se quelle precedenti non sono leggibili, sostituiscile o rimuovile entrambe.",
+                                                                                 "Could not save passwords. If the previous ones cannot be read, replace or remove both."))
+                                                   Return
+                                               Finally
+                                                   previous.SshPassword = ""
+                                                   previous.SudoPassword = ""
+                                               End Try
+                                           End If
                                        End If
                                        dialog.DialogResult = DialogResult.OK
                                    End Sub
-            ShowThemedDialog(dialog)
-            If dialog.ShowDialog(Me) = DialogResult.OK Then StoreDevice(original, draft)
+            Try
+                ShowThemedDialog(dialog)
+                If dialog.ShowDialog(Me) = DialogResult.OK Then StoreDevice(original, draft)
+            Finally
+                ssh.Entry.Clear()
+                sudo.Entry.Clear()
+            End Try
         End Using
     End Sub
 
@@ -823,9 +939,9 @@ Partial Friend NotInheritable Class SSMainForm
         If selected.Count = 0 Then Return
         Dim local = selected.Any(Function(d) IsLocal(d))
         Dim missing = selected.FirstOrDefault(Function(d) Not IsLocal(d) AndAlso
-                                                   (d.CredentialBlob Is Nothing OrElse Not ValidateFingerprint(d.HostKeyFingerprint)))
+                                                   (Not SettingsStore.HasSshCredential(d) OrElse Not ValidateFingerprint(d.HostKeyFingerprint)))
         If missing IsNot Nothing Then
-            AppendLog(L10n.T($"{missing.DisplayName}: completa chiave e impronta SSH prima di avviare. Nessun comando inviato.", $"{missing.DisplayName}: add an SSH key and verify the fingerprint first. No command was sent."), LogLevel.Error)
+            AppendLog(L10n.T($"{missing.DisplayName}: completa accesso e impronta SSH prima di avviare. Nessun comando inviato.", $"{missing.DisplayName}: configure SSH sign-in and verify the fingerprint first. No command was sent."), LogLevel.Error)
             Return
         End If
         Dim prompt = L10n.T("Spegnere questi dispositivi?", "Shut down these devices?") & Environment.NewLine & Environment.NewLine &

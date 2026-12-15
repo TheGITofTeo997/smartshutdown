@@ -15,6 +15,11 @@ Friend NotInheritable Class StoredSecrets
     Public Property Passphrase As String = ""
 End Class
 
+Friend NotInheritable Class StoredPasswords
+    Public Property SshPassword As String = ""
+    Public Property SudoPassword As String = ""
+End Class
+
 Friend NotInheritable Class SettingsStore
     Private ReadOnly _path As String
     Private ReadOnly _gate As New Object()
@@ -82,6 +87,57 @@ Friend NotInheritable Class SettingsStore
         Finally
             CryptographicOperations.ZeroMemory(clear)
         End Try
+    End Function
+
+    Public Shared Function HasSshCredential(device As DeviceDefinition) As Boolean
+        If device.CredentialBlob IsNot Nothing AndAlso device.CredentialBlob.Length > 0 Then Return True
+        Try
+            Dim secret = UnprotectPasswords(device)
+            Dim available = secret.SshPassword.Length > 0
+            secret.SshPassword = ""
+            secret.SudoPassword = ""
+            Return available
+        Catch ex As Exception When TypeOf ex Is CryptographicException OrElse TypeOf ex Is JsonException OrElse TypeOf ex Is InvalidDataException
+            Return False
+        End Try
+    End Function
+
+    Public Shared Function ValidPassword(value As String) As Boolean
+        Return value IsNot Nothing AndAlso value.Length <= 1024 AndAlso
+            Not value.Any(Function(c) c = ChrW(0) OrElse c = ChrW(10) OrElse c = ChrW(13))
+    End Function
+
+    Public Shared Function ProtectPasswords(device As DeviceDefinition, secret As StoredPasswords) As Byte()
+        If Not ValidPassword(secret.SshPassword) OrElse Not ValidPassword(secret.SudoPassword) Then
+            Throw New InvalidDataException("Invalid password data.")
+        End If
+        If secret.SshPassword = "" AndAlso secret.SudoPassword = "" Then Return Nothing
+        Dim clear = JsonSerializer.SerializeToUtf8Bytes(secret)
+        Try
+            Return ProtectedData.Protect(clear, PasswordEntropy(device), DataProtectionScope.CurrentUser)
+        Finally
+            CryptographicOperations.ZeroMemory(clear)
+        End Try
+    End Function
+
+    Public Shared Function UnprotectPasswords(device As DeviceDefinition) As StoredPasswords
+        If device.PasswordBlob Is Nothing Then Return New StoredPasswords()
+        Dim clear = ProtectedData.Unprotect(device.PasswordBlob, PasswordEntropy(device), DataProtectionScope.CurrentUser)
+        Try
+            Dim secret = JsonSerializer.Deserialize(Of StoredPasswords)(clear)
+            If secret Is Nothing OrElse Not ValidPassword(secret.SshPassword) OrElse Not ValidPassword(secret.SudoPassword) Then
+                Throw New InvalidDataException("Invalid password record.")
+            End If
+            Return secret
+        Finally
+            CryptographicOperations.ZeroMemory(clear)
+        End Try
+    End Function
+
+    Private Shared Function PasswordEntropy(device As DeviceDefinition) As Byte()
+        Dim identity = {device.Id.ToString("N"), device.Host.ToUpperInvariant(),
+                        device.Port.ToString(Globalization.CultureInfo.InvariantCulture), device.UserName}
+        Return Encoding.UTF8.GetBytes("SmartShutdown/v2/password/" & JsonSerializer.Serialize(identity))
     End Function
 
     Private Shared Function Entropy(id As Guid) As Byte()
