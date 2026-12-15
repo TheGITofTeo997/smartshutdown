@@ -8,6 +8,11 @@ Friend NotInheritable Class GlassCard
 
     Private _spotlight As Point?
     Private _selectionActive As Boolean
+    Private _light As Boolean
+    Friend Sub SetLight(value As Boolean)
+        _light = value
+        Invalidate(True)
+    End Sub
 
     Public Sub New()
         SetStyle(ControlStyles.SupportsTransparentBackColor Or ControlStyles.OptimizedDoubleBuffer Or
@@ -65,7 +70,7 @@ Friend NotInheritable Class GlassCard
             Dim bounds As New Rectangle(0, 0, ClientSize.Width - 1, ClientSize.Height - 1)
             Dim hovered = _spotlight.HasValue
             Using shape = RoundCorners(bounds, Math.Min(LogicalToDeviceUnits(13), bounds.Height \ 2)),
-                  baseFill As New LinearGradientBrush(bounds, Color.FromArgb(43, 61, 70), Color.FromArgb(24, 39, 49), LinearGradientMode.ForwardDiagonal)
+                  baseFill As New LinearGradientBrush(bounds, If(_light, Color.White, Color.FromArgb(43, 61, 70)), If(_light, Color.FromArgb(224, 242, 235), Color.FromArgb(24, 39, 49)), LinearGradientMode.ForwardDiagonal)
                 g.FillPath(baseFill, shape)
                 If hovered Then
                     Dim clipping = g.Save()
@@ -76,7 +81,7 @@ Friend NotInheritable Class GlassCard
                         haloPath.AddEllipse(pt.X - radius, pt.Y - radius, radius * 2, radius * 2)
                         Using halo As New PathGradientBrush(haloPath) With {
                             .CenterPoint = New PointF(pt.X, pt.Y),
-                            .CenterColor = Color.FromArgb(96, 116, 234, 224),
+                            .CenterColor = If(_light, Color.FromArgb(125, 103, 207, 194), Color.FromArgb(96, 116, 234, 224)),
                             .SurroundColors = {Color.FromArgb(0, 63, 180, 193)}
                         }
                             g.FillPath(halo, haloPath)
@@ -84,8 +89,8 @@ Friend NotInheritable Class GlassCard
                     End Using
                     g.Restore(clipping)
                 End If
-                Dim edge = If(_selectionActive, Color.FromArgb(106, 230, 190),
-                              If(hovered, Color.FromArgb(122, 184, 197), Color.FromArgb(79, 111, 121)))
+                Dim edge = If(_selectionActive, If(_light, Color.FromArgb(0, 111, 92), Color.FromArgb(106, 230, 190)),
+                              If(hovered, If(_light, Color.FromArgb(71, 154, 151), Color.FromArgb(122, 184, 197)), If(_light, Color.FromArgb(156, 195, 188), Color.FromArgb(79, 111, 121))))
                 Using outline As New Pen(edge, 1)
                     g.DrawPath(outline, shape)
                 End Using

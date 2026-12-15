@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/smartshutdown-logo.png" alt="SmartShutdown logo" width="104">
+  <img src="docs/images/smartshutdown-logo-solid.png" alt="SmartShutdown logo" width="104">
 </p>
 
 <h1 align="center">SmartShutdown</h1>
@@ -11,12 +11,14 @@
   <img src="docs/images/dashboard.png" alt="SmartShutdown dashboard with a pointer-following highlight on an example Debian device card" width="900">
 </p>
 
+<details><summary>Light theme preview</summary><img src="docs/images/dashboard-light.png" alt="SmartShutdown dashboard in the light theme" width="900"></details>
+
 ## Quick start
 
 1. Download the portable Windows x64 ZIP from **Releases**, extract it, and run `SmartShutdown.exe`. No installer or separate .NET runtime is required. The executable is unsigned.
 2. Select **Add** and choose a profile. Windows (This PC) needs only a name and an optional icon; SSH fields are shown only for remote devices. Use the pencil to change details or choose a custom icon.
 3. On each remote device card, open the key menu. Import its SSH private key, enter its passphrase if needed, and verify the server's SHA-256 fingerprint. The detect button retrieves the fingerprint without logging in; compare it with a trusted source before accepting it.
-4. Select the devices you want to shut down, review the confirmation, and start. Nothing is selected by default. The fixed-size window keeps a scrollable device list for larger fleets. Cards have a subtle pointer-following glass highlight.
+4. Select the devices you want to shut down, review the confirmation, and start. Nothing is selected by default. The fixed-size window keeps a scrollable device list for larger fleets. Cards have a pointer-following glass highlight. Drag the three-line handle to reorder the cards, or focus it and use the arrow keys. The theme button in the footer switches between Light, Dark and Follow Windows. Both preferences are saved.
 
 <img src="docs/images/add-device.png" alt="Add device dialog showing the device profile and SSH settings" width="510">
 

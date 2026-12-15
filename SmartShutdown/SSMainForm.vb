@@ -8,7 +8,7 @@ Imports System.Threading.Tasks
 Imports System.Windows.Forms
 Imports Renci.SshNet
 
-Friend NotInheritable Class SSMainForm
+Partial Friend NotInheritable Class SSMainForm
     Inherits Form
 
     Private Shared ReadOnly Bg As Color = Color.FromArgb(15, 22, 30)
@@ -116,20 +116,23 @@ Friend NotInheritable Class SSMainForm
         activity.Controls.Add(_log, 0, 1)
         layout.Controls.Add(activity, 0, 2)
 
-        Dim footer = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 3, .RowCount = 1, .Padding = New Padding(0, 8, 0, 0)}
+        Dim footer = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 4, .RowCount = 1, .Padding = New Padding(0, 8, 0, 0)}
         footer.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
+        footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 47))
         footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 100))
         footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 180))
         _status.Dock = DockStyle.Fill
         _status.TextAlign = ContentAlignment.MiddleLeft
         _status.ForeColor = Muted
+        _status.Tag = Muted
         footer.Controls.Add(_status, 0, 0)
         _cancel = MakeButton("Annulla")
         _start = MakeButton("Avvia spegnimento", True)
         _cancel.Dock = DockStyle.Fill
         _start.Dock = DockStyle.Fill
-        footer.Controls.Add(_cancel, 1, 0)
-        footer.Controls.Add(_start, 2, 0)
+        PlaceThemeButton(footer)
+        footer.Controls.Add(_cancel, 2, 0)
+        footer.Controls.Add(_start, 3, 0)
         AddHandler _start.Click, AddressOf StartShutdown
         AddHandler _cancel.Click, Sub()
                                       If _running IsNot Nothing Then _running.Cancel()
@@ -141,19 +144,21 @@ Friend NotInheritable Class SSMainForm
                                     args.Cancel = True
                                     AppendLog("Annulla e attendi la fine del controllo prima di chiudere.", LogLevel.Warning)
                                 End Sub
+        DeviceReorder.BindList(_cards, AddressOf MoveDevice)
         RenderCards()
+        BeginThemeTracking()
         If warning <> "" Then AppendLog(warning, LogLevel.Error)
         If warning = "" Then AppendLog("Pronto. Seleziona i dispositivi da spegnere.", LogLevel.Information)
     End Sub
 
-    Private Shared Function SectionPanel(title As String) As TableLayoutPanel
-        Dim pane As New TableLayoutPanel With {.Dock = DockStyle.Fill, .BackColor = Surface, .Padding = New Padding(11, 4, 10, 9), .ColumnCount = 1, .RowCount = 2}
+    Private Function SectionPanel(title As String) As TableLayoutPanel
+        Dim pane As New TableLayoutPanel With {.Name = "SurfacePanel", .Dock = DockStyle.Fill, .BackColor = Surface, .Padding = New Padding(11, 4, 10, 9), .ColumnCount = 1, .RowCount = 2}
         pane.RowStyles.Add(New RowStyle(SizeType.Absolute, 29))
         pane.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
         pane.Controls.Add(Caption(title, 9, Muted), 0, 0)
         AddHandler pane.Paint,
             Sub(sender, args)
-                Using p As New Pen(Color.FromArgb(54, 74, 83))
+                Using p As New Pen(If(_lightPalette, Color.FromArgb(162, 190, 182), Color.FromArgb(54, 74, 83)))
                     args.Graphics.DrawRectangle(p, 0, 0, pane.Width - 1, pane.Height - 1)
                 End Using
             End Sub
@@ -163,11 +168,11 @@ Friend NotInheritable Class SSMainForm
     Private Shared Function Caption(value As String, size As Single, tint As Color) As Label
         Return New Label With {.Text = value, .Dock = DockStyle.Fill, .TextAlign = ContentAlignment.MiddleLeft,
                                .Font = New Font("Segoe UI", size, If(size >= 13, FontStyle.Bold, FontStyle.Regular)),
-                               .ForeColor = tint, .AutoEllipsis = True, .Margin = New Padding(0)}
+                               .ForeColor = tint, .Tag = tint, .AutoEllipsis = True, .Margin = New Padding(0)}
     End Function
 
     Private Shared Function MakeButton(value As String, Optional primary As Boolean = False) As Button
-        Dim b As New Button With {.Text = value, .FlatStyle = FlatStyle.Flat, .BackColor = If(primary, Accent, Color.FromArgb(39, 55, 70)),
+        Dim b As New Button With {.Text = value, .Tag = primary, .FlatStyle = FlatStyle.Flat, .BackColor = If(primary, Accent, Color.FromArgb(39, 55, 70)),
                                   .ForeColor = If(primary, Bg, Ink), .UseVisualStyleBackColor = False,
                                   .AutoSize = False, .Height = 34, .Width = 100, .Cursor = Cursors.Hand}
         b.FlatAppearance.BorderSize = If(primary, 0, 1)
@@ -196,6 +201,9 @@ Friend NotInheritable Class SSMainForm
         End If
         For Each device In _settings.Devices
             _cards.Controls.Add(BuildCard(device))
+        Next
+        For Each control As Control In _cards.Controls
+            StyleTree(control)
         Next
         _cards.ResumeLayout()
         ResizeCards()
@@ -268,7 +276,20 @@ Friend NotInheritable Class SSMainForm
                                             UpdateButtons()
                                         End Sub
         card.Controls.Add(pick, 0, 3)
-        card.SetColumnSpan(pick, 3)
+        card.SetColumnSpan(pick, 2)
+        card.Tag = device.Id
+        Dim grip = MakeButton("☰")
+        grip.Width = LogicalToDeviceUnits(30)
+        grip.Margin = New Padding(0)
+        grip.Anchor = AnchorStyles.Right Or AnchorStyles.Top Or AnchorStyles.Bottom
+        grip.Cursor = Cursors.SizeAll
+        grip.Name = "order_" & device.Id.ToString("N")
+        grip.AccessibleName = "Riordina " & device.DisplayName
+        tip.SetToolTip(grip, "Trascina per riordinare, oppure usa le frecce")
+        AddHandler grip.PreviewKeyDown, Sub(sender, args)
+                                            If {Keys.Up, Keys.Down, Keys.Left, Keys.Right}.Contains(args.KeyCode) Then args.IsInputKey = True
+                                        End Sub
+        card.Controls.Add(grip, 2, 3)
 
         Dim tools As New TableLayoutPanel With {.Dock = DockStyle.Fill, .BackColor = Color.Transparent, .Margin = New Padding(0), .ColumnCount = 3, .RowCount = 1}
         For i = 0 To 2
@@ -295,6 +316,7 @@ Friend NotInheritable Class SSMainForm
         tools.Controls.Add(remove, 2, 0)
         card.Controls.Add(tools, 2, 0)
         card.ConnectHover()
+        DeviceReorder.BindCard(card, grip, _cards, AddressOf MoveDevice)
         Return card
     End Function
 
@@ -327,9 +349,18 @@ Friend NotInheritable Class SSMainForm
         _cancel.Enabled = _running IsNot Nothing AndAlso Not _running.IsCancellationRequested
     End Sub
 
+    Private Sub MoveDevice(source As Guid, target As Guid?, after As Boolean)
+        If _running IsNot Nothing OrElse _loadFailed Then Return
+        Dim reordered = DeviceReorder.Reordered(_settings.Devices, source, target, after)
+        If reordered.Select(Function(d) d.Id).SequenceEqual(_settings.Devices.Select(Function(d) d.Id)) Then Return
+        Commit(reordered)
+        Dim grip = _cards.Controls.Find("order_" & source.ToString("N"), True).FirstOrDefault()
+        If grip IsNot Nothing Then grip.Focus()
+    End Sub
+
     Private Sub Commit(devices As List(Of DeviceDefinition))
         Try
-            Dim staged As New AppSettings With {.Devices = devices}
+            Dim staged As New AppSettings With {.Devices = devices, .ThemeMode = _settings.ThemeMode}
             _store.Save(staged)
             _settings.Devices = devices
             _selection.IntersectWith(devices.Select(Function(d) d.Id))
@@ -481,6 +512,7 @@ Friend NotInheritable Class SSMainForm
                                        End If
                                        dialog.DialogResult = DialogResult.OK
                                    End Sub
+            ShowThemedDialog(dialog)
             If dialog.ShowDialog(Me) = DialogResult.OK Then StoreDevice(original, draft)
         End Using
     End Sub
@@ -632,6 +664,7 @@ Friend NotInheritable Class SSMainForm
                                        End Try
                                    End Sub
             Try
+                ShowThemedDialog(dialog)
                 If dialog.ShowDialog(Me) = DialogResult.OK Then StoreDevice(device, result)
             Finally
                 pass.Clear()
@@ -700,7 +733,7 @@ Friend NotInheritable Class SSMainForm
             Return
         End If
         _log.SelectionStart = _log.TextLength
-        _log.SelectionColor = If(level = LogLevel.Error OrElse level = LogLevel.Warning, Danger, If(level = LogLevel.Success, Accent, Ink))
+        _log.SelectionColor = If(_lightPalette, If(level = LogLevel.Error OrElse level = LogLevel.Warning, Color.Maroon, If(level = LogLevel.Success, Color.DarkGreen, Color.FromArgb(23, 48, 52))), If(level = LogLevel.Error OrElse level = LogLevel.Warning, Danger, If(level = LogLevel.Success, Accent, Ink)))
         _log.AppendText($"{DateTime.Now:HH:mm:ss}  {message}{Environment.NewLine}")
         _log.ScrollToCaret()
     End Sub

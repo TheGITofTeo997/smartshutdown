@@ -7,6 +7,7 @@ Imports System.Text.Json
 Friend NotInheritable Class AppSettings
     Public Property Version As Integer = 2
     Public Property Devices As New List(Of DeviceDefinition)
+    Public Property ThemeMode As String = "system"
 End Class
 
 Friend NotInheritable Class StoredSecrets
