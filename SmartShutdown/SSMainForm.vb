@@ -30,7 +30,8 @@ Partial Friend NotInheritable Class SSMainForm
     Private _running As CancellationTokenSource
     Private _loadFailed As Boolean
 
-    Public Sub New(Optional store As SettingsStore = Nothing)
+    Public Sub New(Optional store As SettingsStore = Nothing, Optional monitor As DevicePresenceTracker = Nothing)
+        _monitor = If(monitor, New DevicePresenceTracker())
         _store = If(store, New SettingsStore())
         Dim warning = ""
         Try
@@ -147,6 +148,7 @@ Partial Friend NotInheritable Class SSMainForm
         DeviceReorder.BindList(_cards, AddressOf MoveDevice)
         RenderCards()
         BeginThemeTracking()
+        BeginPresenceTracking()
         If warning <> "" Then AppendLog(warning, LogLevel.Error)
         If warning = "" Then AppendLog("Pronto. Seleziona i dispositivi da spegnere.", LogLevel.Information)
     End Sub
@@ -208,7 +210,7 @@ Partial Friend NotInheritable Class SSMainForm
         _cards.ResumeLayout()
         ResizeCards()
         If position > 0 Then _cards.AutoScrollPosition = New Point(0, position)
-        UpdateButtons()
+        SyncPresence()
     End Sub
 
     Private Sub ResizeCards()
@@ -228,7 +230,7 @@ Partial Friend NotInheritable Class SSMainForm
         }
         card.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(50)))
         card.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
-        card.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(105)))
+        card.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(82)))
         card.RowStyles.Add(New RowStyle(SizeType.Percent, 29))
         card.RowStyles.Add(New RowStyle(SizeType.Percent, 22))
         card.RowStyles.Add(New RowStyle(SizeType.Percent, 21))
@@ -243,12 +245,13 @@ Partial Friend NotInheritable Class SSMainForm
         card.SetContent(IconImage(device), device.DisplayName, endpoint, badge, IsLocal(device) OrElse device.CredentialBlob IsNot Nothing)
         tip.SetToolTip(card, device.DisplayName & Environment.NewLine & endpoint)
 
-        Dim pick As New CheckBox With {.Text = "Includi", .UseVisualStyleBackColor = False, .BackColor = Color.Transparent, .ForeColor = Ink, .AutoSize = True, .Margin = New Padding(4, 0, 0, 0),
+        Dim pick As New CheckBox With {.Text = "", .UseVisualStyleBackColor = False, .BackColor = Color.Transparent, .ForeColor = Ink, .AutoSize = False, .Anchor = AnchorStyles.Left,
+                                       .Size = New Size(LogicalToDeviceUnits(16), LogicalToDeviceUnits(19)), .Margin = New Padding(4, 0, 0, 0),
                                        .Checked = _selection.Contains(device.Id), .AccessibleName = "Includi " & device.DisplayName}
         card.SetSelected(pick.Checked)
         AddHandler pick.CheckedChanged, Sub()
                                             card.SetSelected(pick.Checked)
-                                            If pick.Checked Then
+                                            If pick.Checked AndAlso PresenceFor(device) = DevicePresence.Online Then
                                                 _selection.Add(device.Id)
                                             Else
                                                 _selection.Remove(device.Id)
@@ -256,6 +259,7 @@ Partial Friend NotInheritable Class SSMainForm
                                             UpdateButtons()
                                         End Sub
         card.Controls.Add(pick, 0, 3)
+        card.BindInclude(pick)
         card.SetColumnSpan(pick, 2)
         card.Tag = device.Id
         Dim grip As New ReorderGrip()
@@ -279,7 +283,9 @@ Partial Friend NotInheritable Class SSMainForm
         Dim edit = MakeButton("✎")
         Dim ssh = MakeButton("🔑")
         For Each entry In {remove, edit, ssh}
-            entry.Dock = DockStyle.Fill
+            entry.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
+            entry.Height = LogicalToDeviceUnits(21)
+            entry.Font = New Font("Segoe UI", 9.0F)
             entry.Margin = New Padding(2, 0, 0, 0)
         Next
         remove.AccessibleName = "Elimina " & device.DisplayName
@@ -345,6 +351,7 @@ Partial Friend NotInheritable Class SSMainForm
             _settings.Devices = devices
             _selection.IntersectWith(devices.Select(Function(d) d.Id))
             RenderCards()
+            PollPresence()
         Catch
             MessageBox.Show(Me, "Impossibile salvare la configurazione. Nessuna modifica applicata.", "SmartShutdown",
                             MessageBoxButtons.OK, MessageBoxIcon.Error)
@@ -680,6 +687,11 @@ Partial Friend NotInheritable Class SSMainForm
             "Salva il lavoro aperto sul PC. Il PC verrà spento solo dopo la riuscita di tutti i dispositivi remoti."
         If MessageBox.Show(Me, prompt, "Conferma spegnimento", MessageBoxButtons.YesNo,
                            MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
+        If selected.Any(Function(d) PresenceFor(d) <> DevicePresence.Online) Then
+            SyncPresence()
+            AppendLog("Un dispositivo non è più raggiungibile. Nessun comando inviato.", LogLevel.Warning)
+            Return
+        End If
         _running = New CancellationTokenSource()
         UpdateButtons()
         AppendLog("Sequenza avviata.", LogLevel.Information)

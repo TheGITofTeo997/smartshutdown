@@ -36,6 +36,12 @@
 
 Remote accounts need permission to shut down their device. Configure that on the host. SmartShutdown does not grant remote privileges or install an agent.
 
+## Device reachability
+
+While the app is open, it checks remote devices about every 15 seconds, with at most four devices checked concurrently and no overlapping polling rounds. It sends one ping and tries the configured SSH port only if the ping does not reply. The check never logs in or sends a command.
+
+A pulsing green dot means reachable. After two failed checks, the dot turns red and the device cannot be selected for shutdown. Its settings and reorder controls still work. If a selected remote becomes unreachable, the app also deselects This PC to avoid an unexpected local shutdown. An unavailable device is not necessarily powered off: firewalls and network interruptions can also block both probes.
+
 ## Shutdown safety
 
 If **This PC** is selected, SmartShutdown runs remote devices first and stops the sequence on a failure, cancellation, or unverified shutdown. In those cases, it does not dispatch the local shutdown. It processes OPNsense after other remote devices to reduce the chance of losing the network path early. A command already sent to a device cannot be recalled.
