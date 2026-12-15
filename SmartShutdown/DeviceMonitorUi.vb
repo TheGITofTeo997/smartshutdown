@@ -84,10 +84,8 @@ Partial Friend NotInheritable Class SSMainForm
             If Not byId.TryGetValue(DirectCast(card.Tag, Guid), device) Then Continue For
             Dim status = PresenceFor(device)
             card.SetPresence(status)
-            Dim check = card.Controls.OfType(Of CheckBox)().FirstOrDefault()
-            If check Is Nothing Then Continue For
-            check.Enabled = status = DevicePresence.Online
-            check.Checked = _selection.Contains(device.Id)
+            card.SetSelectionAvailable(status = DevicePresence.Online)
+            card.SetSelected(_selection.Contains(device.Id))
         Next
         UpdateButtons()
     End Sub

@@ -48,7 +48,7 @@ Partial Friend NotInheritable Class SSMainForm
         FormBorderStyle = FormBorderStyle.FixedSingle
         MaximizeBox = False
         SizeGripStyle = SizeGripStyle.Hide
-        ClientSize = New Size(850, 615)
+        ClientSize = New Size(800, 615)
         BackColor = Bg
         ForeColor = Ink
         Font = New Font("Segoe UI", 10.0F)
@@ -88,6 +88,12 @@ Partial Friend NotInheritable Class SSMainForm
         _add.Margin = New Padding(6, 18, 0, 18)
         heroGrid.Controls.Add(_add, 2, 0)
         heroGrid.SetRowSpan(_add, 2)
+        Dim fitAdd As Action = Sub()
+                                   heroGrid.ColumnStyles(2).Width = Math.Max(LogicalToDeviceUnits(110),
+                                       MeasureCaption(_add, _add.Text).Width + _add.Margin.Horizontal + LogicalToDeviceUnits(24))
+                               End Sub
+        AddHandler _add.FontChanged, Sub() fitAdd()
+        AddHandler Shown, Sub() fitAdd()
         AddHandler _add.Click, Sub() EditDevice(Nothing)
         hero.Controls.Add(heroGrid)
         layout.Controls.Add(hero, 0, 0)
@@ -102,7 +108,7 @@ Partial Friend NotInheritable Class SSMainForm
         _cards.BackColor = Surface
         targets.Controls.Add(_cards, 0, 1)
         layout.Controls.Add(targets, 0, 1)
-        AddHandler _cards.Resize, Sub() ResizeCards()
+        AddHandler _cards.ClientSizeChanged, Sub() ResizeCards()
 
         Dim activity = SectionPanel(L10n.T("ATTIVITÀ", "ACTIVITY"))
         activity.Margin = New Padding(0)
@@ -123,7 +129,7 @@ Partial Friend NotInheritable Class SSMainForm
         logToggle.Name = "ActivityToggle"
         logToggle.Dock = DockStyle.Fill
         logToggle.Margin = New Padding(0, 0, 0, 3)
-        logToggle.Padding = New Padding(6, 0, 0, 0)
+        logToggle.Padding = New Padding(8, 2, 0, 2)
         logToggle.TextAlign = ContentAlignment.MiddleLeft
         Dim logExpanded = True
         Dim displayActivity As Action = Sub()
@@ -132,13 +138,16 @@ Partial Friend NotInheritable Class SSMainForm
                                                                          L10n.T("Mostra registro attività", "Show activity log"))
                                             _log.Visible = logExpanded
                                             layout.RowStyles(2).SizeType = If(logExpanded, SizeType.Percent, SizeType.Absolute)
-                                            layout.RowStyles(2).Height = If(logExpanded, 34, LogicalToDeviceUnits(42))
+                                            Dim headerHeight = DashboardButtonHeight(logToggle)
+                                            activity.RowStyles(0).Height = headerHeight
+                                            layout.RowStyles(2).Height = If(logExpanded, 34, headerHeight + activity.Padding.Vertical)
                                         End Sub
         activity.Controls.Add(logToggle, 0, 0)
         AddHandler logToggle.Click, Sub()
                                         logExpanded = Not logExpanded
                                         displayActivity()
                                     End Sub
+        AddHandler logToggle.FontChanged, Sub() displayActivity()
         displayActivity()
 
         Dim footer = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 5, .RowCount = 1, .Padding = New Padding(0, 8, 0, 0)}
@@ -157,7 +166,7 @@ Partial Friend NotInheritable Class SSMainForm
         _cancel.Dock = DockStyle.Fill
         _start.Dock = DockStyle.Fill
         PlaceThemeButton(footer)
-        PlaceUpdateButton(footer, checkForUpdates)
+        Dim updateButton = PlaceUpdateButton(footer, checkForUpdates)
         footer.Controls.Add(_cancel, 3, 0)
         footer.Controls.Add(_start, 4, 0)
         AddHandler _start.Click, AddressOf StartShutdown
@@ -166,6 +175,36 @@ Partial Friend NotInheritable Class SSMainForm
                                       _cancel.Enabled = False
                                   End Sub
         layout.Controls.Add(footer, 0, 3)
+        Dim fitFooter As Action = Sub()
+                                      Dim btns = {DirectCast(_themeButton, Button), updateButton, _cancel, _start}
+                                      For i = 0 To btns.Length - 1
+                                          Dim btn = btns(i)
+                                          Dim widest = MeasureCaption(btn, btn.Text).Width
+                                          If btn Is updateButton Then
+                                              widest = Math.Max(widest, MeasureCaption(btn, L10n.T("Aggiornamenti", "Updates")).Width)
+                                              widest = Math.Max(widest, MeasureCaption(btn, L10n.T("Scarico...", "Downloading...")).Width)
+                                          End If
+                                          footer.ColumnStyles(i + 1).Width = Math.Max(LogicalToDeviceUnits(If(i = 0, 43, 82)),
+                                              widest + btn.Padding.Horizontal + btn.Margin.Horizontal + LogicalToDeviceUnits(25))
+                                      Next
+                                      layout.RowStyles(3).Height = Math.Max(LogicalToDeviceUnits(47), btns.Max(Function(b) DashboardButtonHeight(b)) + footer.Padding.Vertical)
+                                  End Sub
+        For Each btn In {updateButton, _cancel, _start}
+            AddHandler btn.FontChanged, Sub() fitFooter()
+        Next
+        AddHandler Shown, Sub()
+                              fitFooter()
+                              displayActivity()
+                              ResizeCards()
+                          End Sub
+        AddHandler DpiChanged, Sub()
+                                   BeginInvoke(New Action(Sub()
+                                                              fitFooter()
+                                                              displayActivity()
+                                                              ResizeCards()
+                                                          End Sub))
+                               End Sub
+        fitFooter()
         AddHandler FormClosing, Sub(sender, args)
                                     If _running Is Nothing Then Return
                                     args.Cancel = True
@@ -177,6 +216,16 @@ Partial Friend NotInheritable Class SSMainForm
         If warning <> "" Then AppendLog(warning, LogLevel.Error)
         If warning = "" Then AppendLog(L10n.T("Pronto. Seleziona i dispositivi da spegnere.", "Ready. Select the devices to shut down."), LogLevel.Information)
     End Sub
+
+    Private Shared Function MeasureCaption(button As Button, caption As String) As Size
+        Return TextRenderer.MeasureText(caption, button.Font, Size.Empty,
+                                        TextFormatFlags.SingleLine Or TextFormatFlags.NoPrefix)
+    End Function
+
+    Private Function DashboardButtonHeight(button As Button) As Integer
+        Return Math.Max(LogicalToDeviceUnits(31), MeasureCaption(button, "Àg").Height +
+                        button.Padding.Vertical + button.Margin.Vertical + LogicalToDeviceUnits(12))
+    End Function
 
     Private Function SectionPanel(title As String) As TableLayoutPanel
         Dim pane As New TableLayoutPanel With {.Name = "SurfacePanel", .Dock = DockStyle.Fill, .BackColor = Surface, .Padding = New Padding(11, 4, 10, 9), .ColumnCount = 1, .RowCount = 2}
@@ -238,12 +287,35 @@ Partial Friend NotInheritable Class SSMainForm
         SyncPresence()
     End Sub
 
+    Private _resizingCards As Boolean
+
     Private Sub ResizeCards()
-        Dim width = Math.Max(LogicalToDeviceUnits(260), _cards.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - _cards.Padding.Horizontal - LogicalToDeviceUnits(5))
-        Dim cardWidth = If(width >= LogicalToDeviceUnits(680), width \ 2 - LogicalToDeviceUnits(7), width - LogicalToDeviceUnits(7))
-        For Each card In _cards.Controls.OfType(Of Panel)()
-            card.Width = cardWidth
-        Next
+        If _resizingCards Then Return
+        Dim usable = _cards.ClientSize.Width - _cards.Padding.Horizontal
+        If usable <= 0 Then Return
+        _resizingCards = True
+        Try
+            Dim items = _cards.Controls.OfType(Of GlassCard)().ToArray()
+            For pass = 1 To 2
+                usable = Math.Max(1, _cards.ClientSize.Width - _cards.Padding.Horizontal)
+                Dim two = usable >= LogicalToDeviceUnits(580)
+                Dim gap = LogicalToDeviceUnits(10)
+                Dim leftWidth = If(two, (usable - gap) \ 2, usable)
+                _cards.SuspendLayout()
+                Try
+                    For i = 0 To items.Length - 1
+                        Dim leading = two AndAlso i Mod 2 = 0
+                        items(i).Margin = New Padding(0, 0, If(leading, gap, 0), gap)
+                        items(i).Width = If(two AndAlso Not leading, usable - leftWidth - gap, leftWidth)
+                    Next
+                Finally
+                    _cards.ResumeLayout(True)
+                End Try
+                If usable = _cards.ClientSize.Width - _cards.Padding.Horizontal Then Exit For
+            Next
+        Finally
+            _resizingCards = False
+        End Try
     End Sub
 
     Private Function BuildCard(device As DeviceDefinition) As Control
@@ -276,22 +348,15 @@ Partial Friend NotInheritable Class SSMainForm
         card.SetContent(IconImage(device), device.DisplayName, endpoint, badge, IsLocal(device) OrElse device.CredentialBlob IsNot Nothing)
         tip.SetToolTip(card, device.DisplayName & Environment.NewLine & endpoint)
 
-        Dim pick As New GlassCheckBox With {.Text = "", .UseVisualStyleBackColor = False, .BackColor = Color.Transparent, .ForeColor = Ink, .AutoSize = False, .Anchor = AnchorStyles.Left,
-                                       .Size = New Size(LogicalToDeviceUnits(16), LogicalToDeviceUnits(19)), .Margin = New Padding(4, 0, 0, 0),
-                                       .Checked = _selection.Contains(device.Id), .AccessibleName = L10n.T("Includi ", "Include ") & device.DisplayName}
-        card.SetSelected(pick.Checked)
-        AddHandler pick.CheckedChanged, Sub()
-                                            card.SetSelected(pick.Checked)
-                                            If pick.Checked AndAlso PresenceFor(device) = DevicePresence.Online Then
-                                                _selection.Add(device.Id)
-                                            Else
-                                                _selection.Remove(device.Id)
-                                            End If
-                                            UpdateButtons()
-                                        End Sub
-        card.Controls.Add(pick, 0, 3)
-        card.BindInclude(pick)
-        card.SetColumnSpan(pick, 2)
+        card.SetSelected(_selection.Contains(device.Id))
+        card.SetSelectionAvailable(PresenceFor(device) = DevicePresence.Online)
+        AddHandler card.SelectionToggled,
+            Sub()
+                If _running IsNot Nothing OrElse _loadFailed OrElse PresenceFor(device) <> DevicePresence.Online Then Return
+                If Not _selection.Remove(device.Id) Then _selection.Add(device.Id)
+                card.SetSelected(_selection.Contains(device.Id))
+                UpdateButtons()
+            End Sub
         card.Tag = device.Id
         card.Name = "order_" & device.Id.ToString("N")
 
@@ -580,32 +645,63 @@ Partial Friend NotInheritable Class SSMainForm
             pass.UseSystemPasswordChar = True
             Dim pin = Input(If(device.HostKeyFingerprint = "", "", "SHA256:" & device.HostKeyFingerprint), 100)
             Dim replacePass As New CheckBox With {.Text = L10n.T("Sostituisci passphrase (vuota = rimuovi)", "Replace passphrase (leave blank to remove)"), .AutoSize = True, .ForeColor = Ink}
-            Dim fileButton = MakeButton(L10n.T("Importa…", "Import…"))
+            Dim fileButton = DialogButton(L10n.T("Importa…", "Import…"))
             Dim forget = DialogButton(L10n.T("Rimuovi", "Remove"))
             Dim keyStatus = Caption(If(device.CredentialBlob Is Nothing, L10n.T("Nessuna chiave", "No key"), L10n.T("Chiave salvata", "Key saved")), 9, Muted)
-            keyStatus.AutoSize = True
-            keyStatus.Dock = DockStyle.None
-            keyStatus.Margin = New Padding(0, 9, 0, 0)
-            Dim controls As New FlowLayoutPanel With {.WrapContents = False, .Height = 34}
-            controls.Controls.Add(fileButton)
-            controls.Controls.Add(forget)
-            controls.Controls.Add(keyStatus)
+            keyStatus.AutoSize = False
+            keyStatus.Dock = DockStyle.Fill
+            keyStatus.Margin = New Padding(0)
+            Dim controls As New TableLayoutPanel With {.ColumnCount = 3, .RowCount = 1, .Height = 38}
+            controls.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
+            controls.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 103))
+            controls.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 103))
+            controls.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
+            For Each button In {fileButton, forget}
+                button.AutoSize = False
+                button.MinimumSize = Size.Empty
+                button.Dock = DockStyle.Fill
+                button.Margin = New Padding(0, 0, 8, 0)
+            Next
+            controls.Controls.Add(fileButton, 0, 0)
+            controls.Controls.Add(forget, 1, 0)
+            controls.Controls.Add(keyStatus, 2, 0)
             Dim keyBytes As Byte() = Nothing
             Dim removeKey = False
-            Row(panel, L10n.T("Chiave privata", "Private key"), controls)
-            Row(panel, "Passphrase", pass)
+            Dim keyRow = Row(panel, L10n.T("Chiave privata", "Private key"), controls, 48)
+            Dim passRow = Row(panel, "Passphrase", pass, 48)
+            panel.GetControlFromPosition(1, passRow).Height = 38
             Row(panel, "", replacePass)
             Dim probe = DialogButton(L10n.T("Rileva", "Detect"))
-            probe.MinimumSize = New Size(84, 34)
+            probe.AutoSize = False
+            probe.MinimumSize = Size.Empty
+            probe.Dock = DockStyle.Fill
             probe.Margin = New Padding(8, 0, 0, 0)
-            Dim pinRow As New TableLayoutPanel With {.ColumnCount = 2, .RowCount = 1, .Height = 34}
+            Dim pinRow As New TableLayoutPanel With {.ColumnCount = 2, .RowCount = 1, .Height = 38}
+            pinRow.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
             pinRow.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
-            pinRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 102))
+            pinRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 103))
             pin.AccessibleName = L10n.T("Impronta server", "Server fingerprint")
             Dim pinFrame As New DialogInputFrame(pin) With {.Dock = DockStyle.Fill}
             pinRow.Controls.Add(pinFrame, 0, 0)
             pinRow.Controls.Add(probe, 1, 0)
-            Row(panel, L10n.T("Impronta server", "Server fingerprint"), pinRow)
+            Dim fingerprintRow = Row(panel, L10n.T("Impronta server", "Server fingerprint"), pinRow, 48)
+            Dim fitKeyActions As Action = Sub()
+                                              Dim buttons = {fileButton, forget, probe}
+                                              Dim width = Math.Max(dialog.LogicalToDeviceUnits(96),
+                                                  buttons.Max(Function(b) MeasureCaption(b, b.Text).Width + b.Padding.Horizontal + b.Margin.Horizontal + dialog.LogicalToDeviceUnits(10)))
+                                              Dim boxHeight = Math.Max(dialog.LogicalToDeviceUnits(38), buttons.Max(Function(b) DashboardButtonHeight(b)))
+                                              controls.ColumnStyles(0).Width = width
+                                              controls.ColumnStyles(1).Width = width
+                                              pinRow.ColumnStyles(1).Width = width
+                                              controls.Height = boxHeight
+                                              pinRow.Height = boxHeight
+                                              panel.GetControlFromPosition(1, passRow).Height = boxHeight
+                                              For Each i In {keyRow, passRow, fingerprintRow}
+                                                  panel.RowStyles(i).Height = boxHeight + dialog.LogicalToDeviceUnits(10)
+                                              Next
+                                          End Sub
+            AddHandler dialog.Shown, Sub() fitKeyActions()
+            AddHandler dialog.FontChanged, Sub() fitKeyActions()
             AddHandler probe.Click,
                 Async Sub()
                     probe.Enabled = False

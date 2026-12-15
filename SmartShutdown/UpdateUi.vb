@@ -8,7 +8,7 @@ Partial Friend NotInheritable Class SSMainForm
     Private _checkingUpdate As Boolean
     Private _updateDisposed As Boolean
 
-    Private Sub PlaceUpdateButton(footer As TableLayoutPanel, autoCheck As Boolean)
+    Private Function PlaceUpdateButton(footer As TableLayoutPanel, autoCheck As Boolean) As Button
         Dim update = MakeButton(L10n.T("Aggiornamenti", "Updates"))
         update.Name = "UpdateButton"
         update.Dock = DockStyle.Fill
@@ -23,7 +23,8 @@ Partial Friend NotInheritable Class SSMainForm
                                  _updateLifetime.Cancel()
                                  _updateLifetime.Dispose()
                              End Sub
-    End Sub
+        Return update
+    End Function
 
     Private Async Function CheckForUpdateAsync(button As Button, normalText As String, userInitiated As Boolean) As Task
         If _checkingUpdate OrElse IsDisposed Then Return

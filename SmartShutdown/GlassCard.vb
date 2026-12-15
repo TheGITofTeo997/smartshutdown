@@ -83,7 +83,7 @@ Friend NotInheritable Class GlassCard
         TextRenderer.DrawText(e.Graphics, _endpoint, _metaFont, New Rectangle(x, y, textWidth, rows(1)), muted, flags)
         y += rows(1)
         TextRenderer.DrawText(e.Graphics, If(_working, L10n.T("Spegnimento in corso", "Shutting down"), _badge), _badgeFont, New Rectangle(x, y, textWidth, rows(2)), If(_ready AndAlso Not _working, accent, muted), flags)
-        TextRenderer.DrawText(e.Graphics, IncludeCaption, _metaFont, IncludeTextBounds(), If(_presence = DevicePresence.Online, ink, muted), flags)
+        PaintSelection(e.Graphics, muted, accent)
     End Sub
 
     Protected Overrides Sub Dispose(disposing As Boolean)
@@ -100,47 +100,135 @@ Friend NotInheritable Class GlassCard
     Private _light As Boolean
     Private _presence As DevicePresence = DevicePresence.Unknown
     Private _presencePulse As Single
-    Private _include As CheckBox
-    Private _includePressed As Boolean
+    Private _selectAt As Point?
+    Private _available As Boolean
 
-    Friend ReadOnly Property IncludeCaption As String
-        Get
-            Return If(_presence = DevicePresence.Offline, L10n.T("Non raggiungibile", "Unreachable"),
-                      If(_presence = DevicePresence.Unknown, L10n.T("In verifica…", "Checking…"), L10n.T("Includi", "Include")))
-        End Get
-    End Property
+    Friend Event SelectionToggled As EventHandler
 
-    Friend Sub BindInclude(check As CheckBox)
-        _include = check
+    Friend Sub SetSelectionAvailable(value As Boolean)
+        If value = _available Then Return
+        _available = value
+        NotifySelectionState()
     End Sub
 
-    Private Function IncludeTextBounds() As Rectangle
-        If _include Is Nothing Then Return Rectangle.Empty
-        Dim rows = GetRowHeights()
-        If rows.Length < 4 Then Return Rectangle.Empty
-        Return New Rectangle(_include.Right + LogicalToDeviceUnits(6), Padding.Top + rows(0) + rows(1) + rows(2),
-                             LogicalToDeviceUnits(143), rows(3))
+    Private Function CanToggle() As Boolean
+        Return _available AndAlso Enabled AndAlso Not _working
     End Function
 
+    Private Sub ToggleSelection()
+        If CanToggle() Then RaiseEvent SelectionToggled(Me, EventArgs.Empty)
+    End Sub
+
     Protected Overrides Sub OnMouseDown(e As MouseEventArgs)
+        _selectAt = Nothing
+        If e.Button = MouseButtons.Left AndAlso CanToggle() AndAlso Not GripBounds.Contains(e.Location) Then
+            _selectAt = e.Location
+            Focus()
+        End If
         MyBase.OnMouseDown(e)
-        _includePressed = e.Button = MouseButtons.Left AndAlso _include IsNot Nothing AndAlso
-                          _include.Enabled AndAlso IncludeTextBounds().Contains(e.Location)
     End Sub
 
     Protected Overrides Sub OnMouseUp(e As MouseEventArgs)
-        Dim activate = _includePressed AndAlso e.Button = MouseButtons.Left AndAlso _include IsNot Nothing AndAlso
-                       _include.Enabled AndAlso IncludeTextBounds().Contains(e.Location)
-        _includePressed = False
+        Dim origin = _selectAt
+        _selectAt = Nothing
+        Dim activate = origin.HasValue AndAlso e.Button = MouseButtons.Left AndAlso
+            ClientRectangle.Contains(e.Location) AndAlso Not GripBounds.Contains(e.Location) AndAlso
+            Math.Abs(origin.Value.X - e.X) <= SystemInformation.DragSize.Width AndAlso
+            Math.Abs(origin.Value.Y - e.Y) <= SystemInformation.DragSize.Height
         MyBase.OnMouseUp(e)
-        If activate Then
-            _include.Focus()
-            _include.Checked = Not _include.Checked
+        If activate Then ToggleSelection()
+    End Sub
+
+    Protected Overrides Sub OnKeyDown(e As KeyEventArgs)
+        MyBase.OnKeyDown(e)
+        If e.KeyCode = Keys.Space OrElse e.KeyCode = Keys.Enter Then
+            e.Handled = True
+            e.SuppressKeyPress = True
         End If
     End Sub
 
+    Protected Overrides Sub OnKeyUp(e As KeyEventArgs)
+        MyBase.OnKeyUp(e)
+        If e.KeyCode = Keys.Space OrElse e.KeyCode = Keys.Enter Then
+            ToggleSelection()
+            e.Handled = True
+        End If
+    End Sub
 
+    Private Sub NotifySelectionState()
+        UpdateAccessibleStatus()
+        If IsHandleCreated Then AccessibilityNotifyClients(AccessibleEvents.StateChange, -1)
+        InvalidateGlass()
+    End Sub
 
+    Protected Overrides Function CreateAccessibilityInstance() As AccessibleObject
+        Return New CardAccessibility(Me)
+    End Function
+
+    Private NotInheritable Class CardAccessibility
+        Inherits ControlAccessibleObject
+
+        Private ReadOnly _card As GlassCard
+
+        Public Sub New(card As GlassCard)
+            MyBase.New(card)
+            _card = card
+        End Sub
+
+        Public Overrides ReadOnly Property Role As AccessibleRole
+            Get
+                Return AccessibleRole.CheckButton
+            End Get
+        End Property
+
+        Public Overrides ReadOnly Property State As AccessibleStates
+            Get
+                Return MyBase.State Or If(_card._selectionActive, AccessibleStates.Checked, AccessibleStates.None)
+            End Get
+        End Property
+
+        Public Overrides ReadOnly Property DefaultAction As String
+            Get
+                If Not _card.CanToggle() Then Return ""
+                Return If(_card._selectionActive, L10n.T("Deseleziona", "Deselect"), L10n.T("Seleziona", "Select"))
+            End Get
+        End Property
+
+        Public Overrides Sub DoDefaultAction()
+            _card.ToggleSelection()
+        End Sub
+    End Class
+
+    Private Sub PaintSelection(g As Graphics, muted As Color, accent As Color)
+        Dim grip = GripBounds
+        If grip.IsEmpty Then Return
+        Dim bounds As New Rectangle(Padding.Left + LogicalToDeviceUnits(3), grip.Top,
+                                    Math.Max(0, grip.Left - Padding.Left - LogicalToDeviceUnits(8)), grip.Height)
+        Const flags As TextFormatFlags = TextFormatFlags.SingleLine Or TextFormatFlags.VerticalCenter Or TextFormatFlags.NoPrefix Or TextFormatFlags.PreserveGraphicsClipping
+        If _working Then Return
+        If _selectionActive Then
+            Dim mark = L10n.T("Selezionato", "Selected")
+            Dim metrics = TextRenderer.MeasureText(mark, _badgeFont)
+            Dim pill As New Rectangle(bounds.X, bounds.Y + (bounds.Height - metrics.Height - 4) \ 2, metrics.Width + LogicalToDeviceUnits(34), metrics.Height + 4)
+            Dim hi = SystemInformation.HighContrast
+            Dim fillColor = If(hi, SystemColors.Highlight, If(_light, Color.FromArgb(202, 241, 226), Color.FromArgb(33, 75, 69)))
+            Dim ink = If(hi, SystemColors.HighlightText, accent)
+            Using fill As New SolidBrush(fillColor), shape = RoundCorners(pill, pill.Height \ 2), stroke As New Pen(ink, 1.6F)
+                Dim old = g.SmoothingMode
+                g.SmoothingMode = SmoothingMode.AntiAlias
+                g.FillPath(fill, shape)
+                Dim cx = pill.Left + LogicalToDeviceUnits(12)
+                Dim cy = pill.Top + pill.Height \ 2
+                g.DrawLines(stroke, {New Point(cx - 3, cy), New Point(cx - 1, cy + 2), New Point(cx + 4, cy - 3)})
+                g.SmoothingMode = old
+            End Using
+            pill.X += LogicalToDeviceUnits(22)
+            TextRenderer.DrawText(g, mark, _badgeFont, pill, ink, flags)
+        ElseIf _presence <> DevicePresence.Online Then
+            TextRenderer.DrawText(g, If(_presence = DevicePresence.Offline, L10n.T("Non raggiungibile", "Unreachable"),
+                                       L10n.T("In verifica", "Checking")), _badgeFont, bounds, muted, flags)
+        End If
+    End Sub
     Friend ReadOnly Property GripBounds As Rectangle
         Get
             Dim rows = GetRowHeights()
@@ -152,7 +240,7 @@ Friend NotInheritable Class GlassCard
 
     Protected Overrides Function IsInputKey(keyData As Keys) As Boolean
         Select Case keyData And Keys.KeyCode
-            Case Keys.Left, Keys.Right, Keys.Up, Keys.Down, Keys.Escape
+            Case Keys.Left, Keys.Right, Keys.Up, Keys.Down, Keys.Escape, Keys.Space, Keys.Enter
                 Return True
         End Select
         Return MyBase.IsInputKey(keyData)
@@ -160,16 +248,16 @@ Friend NotInheritable Class GlassCard
 
     Protected Overrides Sub OnGotFocus(e As EventArgs)
         MyBase.OnGotFocus(e)
-        Invalidate(GripBounds)
+        Invalidate()
     End Sub
 
     Protected Overrides Sub OnLostFocus(e As EventArgs)
         MyBase.OnLostFocus(e)
-        Invalidate(GripBounds)
+        Invalidate()
     End Sub
 
     Protected Overrides Sub OnMouseMove(e As MouseEventArgs)
-        Cursor = If(Capture OrElse GripBounds.Contains(e.Location), Cursors.SizeAll, Cursors.Default)
+        Cursor = If(GripBounds.Contains(e.Location), Cursors.SizeAll, If(CanToggle(), Cursors.Hand, Cursors.Default))
         MyBase.OnMouseMove(e)
     End Sub
 
@@ -193,7 +281,7 @@ Friend NotInheritable Class GlassCard
                     g.DrawLine(p, x - LogicalToDeviceUnits(5), y + dy, x + LogicalToDeviceUnits(5), y + dy)
                 Next
             End Using
-            If Focused AndAlso ShowFocusCues Then ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(area, -2, -2))
+            If Focused AndAlso ShowFocusCues Then ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -4, -4))
         Finally
             g.Restore(state)
         End Try
@@ -213,6 +301,7 @@ Friend NotInheritable Class GlassCard
                          If(_presence = DevicePresence.Offline, L10n.T("Non raggiungibile", "Unreachable"),
                             L10n.T("In verifica", "Checking"))))
         AccessibleDescription = _endpoint & ". " & _badge & ". " & info & ". " &
+            If(_selectionActive, L10n.T("Selezionato.", "Selected.") & " ", "") &
             L10n.T("Per riordinare, trascina la maniglia o usa le frecce.", "To reorder, drag the grip or use the arrow keys.")
     End Sub
 
@@ -296,7 +385,7 @@ Friend NotInheritable Class GlassCard
     Friend Sub SetSelected(value As Boolean)
         If value = _selectionActive Then Return
         _selectionActive = value
-        Invalidate(True)
+        NotifySelectionState()
     End Sub
 
     ' Install only on the card's subtree. No polling, screen capture, or global mouse hooks.
@@ -330,21 +419,7 @@ Friend NotInheritable Class GlassCard
 
     Private Sub InvalidateGlass()
         Invalidate()
-        For Each child As Control In Controls
-            If TypeOf child Is GlassCheckBox Then child.Invalidate()
-        Next
     End Sub
-
-    Friend Sub PaintChildBackdrop(g As Graphics, location As Point)
-        Dim state = g.Save()
-        Try
-            g.TranslateTransform(-location.X, -location.Y)
-            PaintBackdrop(g)
-        Finally
-            g.Restore(state)
-        End Try
-    End Sub
-
     Protected Overrides Sub OnPaintBackground(e As PaintEventArgs)
         PaintBackdrop(e.Graphics)
     End Sub
@@ -385,9 +460,9 @@ Friend NotInheritable Class GlassCard
                     End Using
                     g.Restore(clipping)
                 End If
-                Dim edge = If(_selectionActive, If(_light, Color.FromArgb(0, 111, 92), Color.FromArgb(106, 230, 190)),
+                Dim edge = If(_selectionActive AndAlso Not offline, If(_light, Color.FromArgb(0, 111, 92), Color.FromArgb(106, 230, 190)),
                               If(hovered, If(_light, Color.FromArgb(71, 154, 151), Color.FromArgb(122, 184, 197)), If(_light, Color.FromArgb(156, 195, 188), Color.FromArgb(79, 111, 121))))
-                Using outline As New Pen(edge, 1)
+                Using outline As New Pen(edge, If(_selectionActive AndAlso Not offline, CSng(LogicalToDeviceUnits(2)), 1.0F))
                     g.DrawPath(outline, shape)
                 End Using
             End Using
@@ -410,36 +485,6 @@ Friend NotInheritable Class GlassCard
         path.CloseFigure()
         Return path
     End Function
-End Class
-
-Friend NotInheritable Class GlassCheckBox
-    Inherits CheckBox
-
-    Public Sub New()
-        SetStyle(ControlStyles.UserPaint Or ControlStyles.AllPaintingInWmPaint Or
-                 ControlStyles.OptimizedDoubleBuffer Or ControlStyles.Opaque, True)
-    End Sub
-
-    Protected Overrides Sub OnPaint(e As PaintEventArgs)
-        DirectCast(Parent, GlassCard).PaintChildBackdrop(e.Graphics, Location)
-        Dim d = Math.Min(Width - 2, Math.Min(Height - 2, LogicalToDeviceUnits(13)))
-        If d < 4 Then Return
-        Dim rect As New Rectangle((Width - d) \ 2, (Height - d) \ 2, d, d)
-        Dim ink = If(Enabled, ForeColor, SystemColors.GrayText)
-        Dim g = e.Graphics
-        g.SmoothingMode = SmoothingMode.AntiAlias
-        Using border As New Pen(ink, 1)
-            g.DrawRectangle(border, rect)
-        End Using
-        If Checked Then
-            Using stroke As New Pen(ink, Math.Max(1.4F, CSng(LogicalToDeviceUnits(1)))) With {.LineJoin = LineJoin.Round}
-                g.DrawLines(stroke, {New PointF(rect.Left + d * 0.21F, rect.Top + d * 0.52F),
-                                     New PointF(rect.Left + d * 0.43F, rect.Top + d * 0.73F),
-                                     New PointF(rect.Left + d * 0.82F, rect.Top + d * 0.28F)})
-            End Using
-        End If
-        If Focused AndAlso ShowFocusCues Then ControlPaint.DrawFocusRectangle(g, ClientRectangle)
-    End Sub
 End Class
 
 Friend Enum CardActionKind
