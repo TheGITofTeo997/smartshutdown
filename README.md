@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">SmartShutdown</h1>
-<p align="center">Shut down your Linux hosts, OPNsense appliances, ASUSTOR NAS, and Windows PC from one portable Windows app.</p>
+<p align="center">Shut down your appliances from one portable Windows app.</p>
 
 [Downloads](https://github.com/TheGITofTeo997/smartshutdown/releases) · [Quick start](#quick-start) · [Security](SECURITY.md)
 
