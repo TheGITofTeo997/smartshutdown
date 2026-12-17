@@ -619,17 +619,27 @@ Partial Friend NotInheritable Class SSMainForm
             Dim sshRow = Row(panel, L10n.T("Password SSH", "SSH password"), ssh.RowControl, uniform:=True)
             Dim sudoRow = Row(panel, L10n.T("Password sudo", "Sudo password"), sudo.RowControl, uniform:=True)
             Dim passwordHelpRow = Row(panel, "", passwordHelp, uniform:=True)
+            Dim groupField = Input(If(draft.ShutdownGroup >= 1 AndAlso draft.ShutdownGroup <= 99,
+                                      draft.ShutdownGroup.ToString(Globalization.CultureInfo.InvariantCulture), ""), 2)
+            Dim groupRow = Row(panel, L10n.T("Gruppo", "Shutdown group"), groupField, uniform:=True)
+            Dim groupHint = Caption(L10n.T("1–99. Stesso gruppo = spegnimento in parallelo.", "1–99. Devices in the same group shut down together."), 9, Muted)
+            groupHint.Height = 27
+            Dim groupHelpRow = Row(panel, "", groupHint, uniform:=True)
             Row(panel, L10n.T("Icona", "Icon"), icons, uniform:=True)
             Dim updateMode As Action = Sub()
                                            Dim local = DirectCast(kind.SelectedItem, DeviceProfile).Id = DeviceCatalog.Windows
                                            panel.SuspendLayout()
-                                           For Each fieldRow In {addressRow, portRow, userRow, sshRow, sudoRow, passwordHelpRow}
+                                           For Each fieldRow In {addressRow, portRow, userRow, sshRow, sudoRow, passwordHelpRow, groupRow, groupHelpRow}
                                                panel.GetControlFromPosition(0, fieldRow).Visible = Not local
                                                panel.GetControlFromPosition(1, fieldRow).Visible = Not local
                                            Next
+                                           Dim gateway = kind.SelectedItem.Id = DeviceCatalog.Opnsense
+                                           groupField.PlaceholderText = If(gateway,
+                                               L10n.T("Auto: dopo gli altri host", "Auto: after other hosts"),
+                                               L10n.T("Auto: gruppo 1", "Auto: group 1"))
                                            panel.ResumeLayout(True)
                                            Dim size = dialog.ClientSize
-                                           size.Height = dialog.LogicalToDeviceUnits(If(local, 210, 448))
+                                           size.Height = dialog.LogicalToDeviceUnits(If(local, 210, 505))
                                            dialog.ClientSize = size
                                        End Sub
             Dim previousDefault As String = "root"
@@ -661,6 +671,15 @@ Partial Friend NotInheritable Class SSMainForm
             Buttons(dialog, panel, save, uniform:=True)
             AddHandler save.Click, Sub()
                                        draft.ProfileId = DirectCast(kind.SelectedItem, DeviceProfile).Id
+                                       Dim groupValue As Integer
+                                       If Not IsLocal(draft) AndAlso groupField.Text.Trim() <> "" AndAlso
+                                           (Not Integer.TryParse(groupField.Text.Trim(), Globalization.NumberStyles.None,
+                                            Globalization.CultureInfo.InvariantCulture, groupValue) OrElse groupValue < 1 OrElse groupValue > 99) Then
+                                           MessageBox.Show(dialog, L10n.T("Lascia vuoto per Auto, oppure inserisci un gruppo da 1 a 99.", "Leave blank for Auto or enter a group from 1 to 99."))
+                                           groupField.Focus()
+                                           Return
+                                       End If
+                                       draft.ShutdownGroup = If(IsLocal(draft), 0, groupValue)
                                        draft.DisplayName = name.Text.Trim()
                                        draft.Host = If(IsLocal(draft), "", address.Text.Trim())
                                        Dim portValue As Integer
@@ -944,8 +963,24 @@ Partial Friend NotInheritable Class SSMainForm
             AppendLog(L10n.T($"{missing.DisplayName}: completa accesso e impronta SSH prima di avviare. Nessun comando inviato.", $"{missing.DisplayName}: configure SSH sign-in and verify the fingerprint first. No command was sent."), LogLevel.Error)
             Return
         End If
+        Dim remoteGroups = selected.Where(Function(d) Not IsLocal(d)).GroupBy(AddressOf ShutdownSequence.EffectiveGroup).
+            OrderBy(Function(g) g.Key).ToArray()
+        Dim stages = remoteGroups.Select(Function(g)
+            Dim stage = If(g.Key = ShutdownSequence.AutomaticGatewayGroup, L10n.T("Router alla fine", "Router last"),
+                           L10n.T($"Gruppo {g.Key}", $"Group {g.Key}"))
+            Return stage & ": " & String.Join(", ", g.Select(Function(d) d.DisplayName))
+        End Function).ToList()
+        If local Then stages.Add(L10n.T("Ultimo: ", "Last: ") & selected.First(Function(d) IsLocal(d)).DisplayName)
         Dim prompt = L10n.T("Spegnere questi dispositivi?", "Shut down these devices?") & Environment.NewLine & Environment.NewLine &
-            String.Join(Environment.NewLine, selected.Select(Function(d) "• " & d.DisplayName))
+            String.Join(Environment.NewLine, stages)
+        If remoteGroups.Length > 0 AndAlso selected.Any(Function(d)
+            Return d.ProfileId = DeviceCatalog.Opnsense AndAlso d.ShutdownGroup > 0 AndAlso
+                selected.Any(Function(other) other.Id <> d.Id AndAlso Not IsLocal(other) AndAlso
+                    ShutdownSequence.EffectiveGroup(other) >= ShutdownSequence.EffectiveGroup(d))
+        End Function) Then
+            prompt &= Environment.NewLine & Environment.NewLine &
+                L10n.T("OPNsense è configurato insieme o prima di altri host. Se instrada la loro rete, potrebbe interrompere lo spegnimento.", "OPNsense is configured with or before other hosts. If it routes their traffic, it may interrupt shutdown.")
+        End If
         If local Then prompt &= Environment.NewLine & Environment.NewLine &
             L10n.T("Salva il lavoro aperto sul PC. Il PC verrà spento solo dopo la riuscita di tutti i dispositivi remoti.", "Save your open work. This PC will shut down only after all selected remote devices succeed.")
         If MessageBox.Show(Me, prompt, L10n.T("Conferma spegnimento", "Confirm shutdown"), MessageBoxButtons.YesNo,

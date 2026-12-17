@@ -22,7 +22,7 @@ Friend Module SelfTest
             Dim router As New DeviceDefinition With {.DisplayName = "Test OPNsense", .ProfileId = DeviceCatalog.Opnsense, .Host = "192.0.2.2",
                                                      .UserName = "tester"}
             Check(FindProfile(deb.ProfileId).Commands.SequenceEqual({"poweroff"}), "Debian procedure")
-            Check(FindProfile(router.ProfileId).Commands.SequenceEqual({"8", "/usr/local/etc/rc.halt"}), "OPNsense procedure")
+            Check(FindProfile(router.ProfileId).Commands.SequenceEqual({"/sbin/shutdown -p now"}), "OPNsense procedure")
             Dim nas As New DeviceDefinition With {.DisplayName = "Test NAS", .ProfileId = DeviceCatalog.Asustor,
                                                   .Host = "192.0.2.3", .UserName = "tester"}
             Dim nasCommands = FindProfile(nas.ProfileId).Commands
@@ -105,7 +105,7 @@ Friend Module SelfTest
             Check(store.Load().Devices.Any(Function(d) d.ProfileId = DeviceCatalog.Asustor), "ADM preset round trip")
             Check(ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Debian) = "/sbin/poweroff" AndAlso
                   ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Asustor) = "/sbin/poweroff" AndAlso
-                  ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Opnsense) = "/usr/local/etc/rc.halt" AndAlso
+                  ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Opnsense) = "/sbin/shutdown -p now" AndAlso
                   ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Windows) Is Nothing, "fixed sudo preset commands")
             Using matching As New MemoryStream(Encoding.ASCII.GetBytes("message:Q0123abcd:")),
                   unexpected As New MemoryStream(Encoding.ASCII.GetBytes("Password:")),
@@ -115,6 +115,7 @@ Friend Module SelfTest
                 Check(Not ShutdownService.ReadSudoPrompt(tooLong, "Q0123abcd:"), "bound sudo stderr scanning")
             End Using
             CheckProgress(deb, router, local)
+            CheckParallelAsync(deb, nas, router, local).GetAwaiter().GetResult()
 
             ' Construct and lay out the real product window using only the isolated fixture.
             Using form As New SSMainForm(store)
@@ -129,6 +130,70 @@ Friend Module SelfTest
             If Directory.Exists(folder) Then Directory.Delete(folder, True)
         End Try
     End Sub
+
+    Private Async Function CheckParallelAsync(deb As DeviceDefinition, nas As DeviceDefinition, router As DeviceDefinition, local As DeviceDefinition) As Task
+        Dim gate As New TaskCompletionSource(Of Boolean)(TaskCreationOptions.RunContinuationsAsynchronously)
+        Dim started As New List(Of String)
+        Dim batch = ShutdownSequence.RunAsync({local, router, deb, nas},
+            Function(d, token)
+                started.Add(d.ProfileId)
+                Return If(d Is router, Task.FromResult(True), gate.Task)
+            End Function,
+            Function()
+                started.Add("local")
+                Return True
+            End Function, CancellationToken.None)
+        Dim bothStarted = started.SequenceEqual({DeviceCatalog.Debian, DeviceCatalog.Asustor})
+        gate.SetResult(True)
+        Check(Await batch.WaitAsync(TimeSpan.FromSeconds(3)) AndAlso bothStarted AndAlso
+              started.SequenceEqual({DeviceCatalog.Debian, DeviceCatalog.Asustor, DeviceCatalog.Opnsense, "local"}),
+              "parallel hosts start before any completes; gateway waits; local last")
+        Check(ShutdownSequence.EffectiveGroup(router) = ShutdownSequence.AutomaticGatewayGroup, "existing OPNsense defaults to deferred")
+        Dim independent = router.Copy()
+        independent.ShutdownGroup = 1
+        Dim waiting As New TaskCompletionSource(Of Boolean)(TaskCreationOptions.RunContinuationsAsynchronously)
+        Dim seen As New List(Of String)
+        Dim localCalled = False
+        Dim failed = ShutdownSequence.RunAsync({local, independent, deb, nas},
+            Function(d, token)
+                seen.Add(d.ProfileId)
+                Return If(d Is deb, Task.FromResult(False), waiting.Task)
+            End Function,
+            Function()
+                localCalled = True
+                Return True
+            End Function, CancellationToken.None)
+        Dim allStarted = seen.Count = 3 AndAlso Not failed.IsCompleted AndAlso Not localCalled
+        waiting.SetResult(True)
+        Check(Not Await failed.WaitAsync(TimeSpan.FromSeconds(3)) AndAlso allStarted AndAlso Not localCalled,
+              "opt-in router joins the parallel wave; failures wait for in-flight work and block Windows")
+        Dim lateNas = nas.Copy()
+        lateNas.ShutdownGroup = 9
+        Dim earlyRouter = router.Copy()
+        earlyRouter.ShutdownGroup = 2
+        Dim ordered As New List(Of String)
+        Dim custom = Await ShutdownSequence.RunAsync({local, lateNas, earlyRouter, deb},
+            Function(d, token)
+                ordered.Add(d.ProfileId)
+                Return Task.FromResult(True)
+            End Function,
+            Function()
+                ordered.Add("local")
+                Return True
+            End Function, CancellationToken.None)
+        Check(custom AndAlso ordered.SequenceEqual({DeviceCatalog.Debian, DeviceCatalog.Opnsense, DeviceCatalog.Asustor, "local"}),
+              "custom order follows group number, not card order")
+        Using cancelled As New CancellationTokenSource()
+            cancelled.Cancel()
+            Dim invoked = False
+            Dim result = Await ShutdownSequence.RunAsync({deb, nas, local},
+                Function(d, token)
+                    invoked = True
+                    Return Task.FromResult(True)
+                End Function, Function() True, cancelled.Token)
+            Check(Not result AndAlso Not invoked, "pre-cancelled batch sends no shutdown requests")
+        End Using
+    End Function
 
     Private Sub CheckProgress(deb As DeviceDefinition, router As DeviceDefinition, local As DeviceDefinition)
         Dim events As New List(Of String)

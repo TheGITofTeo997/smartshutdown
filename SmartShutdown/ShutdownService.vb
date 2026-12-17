@@ -116,21 +116,18 @@ Friend NotInheritable Class ShutdownService
                 Return
             End If
 
-            For i = 0 To profile.Commands.Count - 1
+            For Each request In profile.Commands
                 token.ThrowIfCancellationRequested()
-                Using command = client.CreateCommand(profile.Commands(i))
+                Dim wireCommand = If(profile.Id = DeviceCatalog.Opnsense, request & " </dev/null >/dev/null 2>&1", request)
+                Using command = client.CreateCommand(wireCommand)
                     command.CommandTimeout = TimeSpan.FromSeconds(15)
-                    command.ExecuteAsync(token).GetAwaiter().GetResult()
-                    Dim status = command.ExitStatus
-                    If status Is Nothing OrElse status.Value <> 0 Then
-                        ' Preserve the existing OPNsense menu-token attempt for legacy profiles only.
-                        If device.ProfileId = DeviceCatalog.Opnsense AndAlso i = 0 AndAlso status.HasValue Then
-                            _log(L10n.T($"{device.DisplayName}: il comando del menu ha restituito {status.Value}; proseguo con il comando di spegnimento.",
-                                        $"{device.DisplayName}: menu command returned {status.Value}; continuing with the existing halt command."), LogLevel.Information)
-                        Else
-                            Throw ShutdownNotAcknowledged()
-                        End If
-                    End If
+                    Try
+                        command.ExecuteAsync(token).GetAwaiter().GetResult()
+                    Catch ex As Renci.SshNet.Common.SshConnectionException When _
+                        profile.Id = DeviceCatalog.Opnsense AndAlso command.ExitStatus.GetValueOrDefault(-1) = 0
+                        ' The authenticated server already acknowledged the native request.
+                    End Try
+                    If command.ExitStatus.GetValueOrDefault(-1) <> 0 Then Throw ShutdownNotAcknowledged()
                 End Using
             Next
         End Using
@@ -141,7 +138,7 @@ Friend NotInheritable Class ShutdownService
             Case DeviceCatalog.Debian, DeviceCatalog.Asustor
                 Return "/sbin/poweroff"
             Case DeviceCatalog.Opnsense
-                Return "/usr/local/etc/rc.halt"
+                Return DeviceCatalog.OpnsensePowerOff
             Case Else
                 Return Nothing
         End Select
@@ -163,7 +160,7 @@ Friend NotInheritable Class ShutdownService
         End Using
         token.ThrowIfCancellationRequested()
         If uid = 0UI Then
-            Using direct = client.CreateCommand(powerOff)
+            Using direct = client.CreateCommand(If(profileId = DeviceCatalog.Opnsense, powerOff & " </dev/null >/dev/null 2>&1", powerOff))
                 direct.CommandTimeout = TimeSpan.FromSeconds(15)
                 direct.ExecuteAsync(token).GetAwaiter().GetResult()
                 If direct.ExitStatus.GetValueOrDefault(-1) <> 0 Then Throw ShutdownNotAcknowledged()
@@ -206,7 +203,12 @@ Friend NotInheritable Class ShutdownService
                     End If
                 End Using
             End If
-            execution.WaitAsync(TimeSpan.FromSeconds(15), token).GetAwaiter().GetResult()
+            Try
+                execution.WaitAsync(TimeSpan.FromSeconds(15), token).GetAwaiter().GetResult()
+            Catch ex As Renci.SshNet.Common.SshConnectionException When _
+                profileId = DeviceCatalog.Opnsense AndAlso command.ExitStatus.GetValueOrDefault(-1) = 0
+                ' The authenticated server already acknowledged the native request.
+            End Try
             If command.ExitStatus.GetValueOrDefault(-1) <> 0 Then
                 Throw New RemoteShutdownException(L10n.T("Spegnimento con sudo non confermato. Controlla password e permessi; non viene effettuato un secondo tentativo.",
                                                          "Shutdown through sudo was not confirmed. Check the password and permissions; no retry is attempted."))
@@ -287,38 +289,51 @@ Friend NotInheritable Class ShutdownService
 End Class
 
 Friend Module ShutdownSequence
-    ' The local process can only be reached after success on every selected remote.
-    ' OPNsense is ordered last among remotes so it does not cut access to Debian.
+    ' Groups run in ascending order. Every device within a group starts before waiting for a result.
     Public Async Function RunAsync(selected As IEnumerable(Of DeviceDefinition),
                                   remote As Func(Of DeviceDefinition, CancellationToken, Task(Of Boolean)),
                                   local As Func(Of Boolean), token As CancellationToken,
                                   Optional progress As Action(Of DeviceDefinition, Boolean) = Nothing) As Task(Of Boolean)
         Dim targets = selected.ToList()
-        If targets.Count = 0 Then Return False
+        If targets.Count = 0 OrElse token.IsCancellationRequested Then Return False
         Dim localDevice = targets.FirstOrDefault(Function(d) IsLocal(d))
-        Dim allPassed = True
-        For Each device In targets.Where(Function(d) Not IsLocal(d)).
-                                  OrderBy(Function(d) If(d.ProfileId = DeviceCatalog.Opnsense, 1, 0))
-            If token.IsCancellationRequested Then Return False
-            Dim passed As Boolean
-            NotifyProgress(progress, device, True)
-            Try
-                passed = Await remote(device, token)
-            Finally
-                NotifyProgress(progress, device, False)
-            End Try
-            If Not passed Then
-                allPassed = False
-                If localDevice IsNot Nothing Then Return False
-            End If
+        Dim groups = targets.Where(Function(d) Not IsLocal(d)).GroupBy(AddressOf EffectiveGroup).
+            OrderBy(Function(g) g.Key)
+        For Each group In groups
+            Dim wave = group.Select(Function(d) RunRemoteAsync(d, remote, token, progress)).ToArray()
+            Dim results = Await Task.WhenAll(wave)
+            If token.IsCancellationRequested OrElse results.Any(Function(passed) Not passed) Then Return False
         Next
-        If token.IsCancellationRequested OrElse Not allPassed Then Return False
+        If token.IsCancellationRequested Then Return False
         If localDevice Is Nothing Then Return True
         NotifyProgress(progress, localDevice, True)
         Try
             Return local()
         Finally
             NotifyProgress(progress, localDevice, False)
+        End Try
+    End Function
+
+    Friend Const AutomaticGatewayGroup As Integer = 100
+
+    Friend Function EffectiveGroup(device As DeviceDefinition) As Integer
+        If IsLocal(device) Then Return Integer.MaxValue
+        If device.ShutdownGroup >= 1 AndAlso device.ShutdownGroup <= 99 Then Return device.ShutdownGroup
+        Return If(device.ProfileId = DeviceCatalog.Opnsense, AutomaticGatewayGroup, 1)
+    End Function
+
+    Private Async Function RunRemoteAsync(device As DeviceDefinition,
+                                          remote As Func(Of DeviceDefinition, CancellationToken, Task(Of Boolean)),
+                                          token As CancellationToken,
+                                          progress As Action(Of DeviceDefinition, Boolean)) As Task(Of Boolean)
+        If token.IsCancellationRequested Then Return False
+        NotifyProgress(progress, device, True)
+        Try
+            Return Await remote(device, token)
+        Catch ex As OperationCanceledException When token.IsCancellationRequested
+            Return False
+        Finally
+            NotifyProgress(progress, device, False)
         End Try
     End Function
 

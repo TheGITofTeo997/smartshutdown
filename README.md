@@ -35,7 +35,7 @@ At startup, SmartShutdown checks this repository for a newer stable release. You
 | Profile | Where it runs | What it does |
 | --- | --- | --- |
 | Debian | Remote, over SSH | Requests a graceful system power-off. |
-| OPNsense | Remote, over SSH | Runs the appliance shutdown procedure. |
+| OPNsense | Remote, over SSH | Uses OPNsense's native FreeBSD power-off request (`/sbin/shutdown -p now`). A custom sudo policy must permit this exact command. |
 | ASUSTOR ADM | Remote, over SSH | Requests normal power-off with `/sbin/poweroff`; non-root accounts need sudo permission for `/sbin/poweroff`. |
 | Windows (This PC) | Local | Shuts down the Windows PC running SmartShutdown. |
 
@@ -51,7 +51,7 @@ A pulsing green dot means reachable. After two failed checks, the dot turns red 
 
 ## Shutdown safety
 
-If **This PC** is selected, SmartShutdown runs remote devices first and stops the sequence on a failure, cancellation, or unverified shutdown. In those cases, it does not dispatch the local shutdown. It processes OPNsense after other remote devices to reduce the chance of losing the network path early. A command already sent to a device cannot be recalled.
+Optional **Shutdown group** (1–99) in each remote device's settings controls the order. Selected devices in the same group start in parallel; the next group starts only after the previous group passes verification. A blank group means group 1 for ordinary hosts, or after the numbered groups for OPNsense so it cannot cut the network path early. Only override the router's group if its position is safe on your network. Review the selected groups before confirming. If **This PC** is selected, it runs last and is not dispatched after any failure, cancellation, or unverified shutdown. Already-sent commands cannot be recalled.
 
 Remote verification checks both the command result and subsequent reachability. Ping and TCP cannot prove that a machine lost power.
 
