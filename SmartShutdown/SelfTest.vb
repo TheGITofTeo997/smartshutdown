@@ -22,7 +22,7 @@ Friend Module SelfTest
             Dim router As New DeviceDefinition With {.DisplayName = "Test OPNsense", .ProfileId = DeviceCatalog.Opnsense, .Host = "192.0.2.2",
                                                      .UserName = "tester"}
             Check(FindProfile(deb.ProfileId).Commands.SequenceEqual({"poweroff"}), "Debian procedure")
-            Check(FindProfile(router.ProfileId).Commands.SequenceEqual({"/sbin/shutdown -p now"}), "OPNsense procedure")
+            Check(FindProfile(router.ProfileId).Commands.SequenceEqual({"8", "/usr/local/etc/rc.halt"}), "OPNsense procedure")
             Dim nas As New DeviceDefinition With {.DisplayName = "Test NAS", .ProfileId = DeviceCatalog.Asustor,
                                                   .Host = "192.0.2.3", .UserName = "tester"}
             Dim nasCommands = FindProfile(nas.ProfileId).Commands
@@ -105,7 +105,7 @@ Friend Module SelfTest
             Check(store.Load().Devices.Any(Function(d) d.ProfileId = DeviceCatalog.Asustor), "ADM preset round trip")
             Check(ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Debian) = "/sbin/poweroff" AndAlso
                   ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Asustor) = "/sbin/poweroff" AndAlso
-                  ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Opnsense) = "/sbin/shutdown -p now" AndAlso
+                  ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Opnsense) = "/usr/local/etc/rc.halt" AndAlso
                   ShutdownService.PrivilegedShutdownCommand(DeviceCatalog.Windows) Is Nothing, "fixed sudo preset commands")
             Using matching As New MemoryStream(Encoding.ASCII.GetBytes("message:Q0123abcd:")),
                   unexpected As New MemoryStream(Encoding.ASCII.GetBytes("Password:")),
@@ -114,6 +114,23 @@ Friend Module SelfTest
                 Check(Not ShutdownService.ReadSudoPrompt(unexpected, "Q0123abcd:"), "ignore unrelated prompt")
                 Check(Not ShutdownService.ReadSudoPrompt(tooLong, "Q0123abcd:"), "bound sudo stderr scanning")
             End Using
+            Dim legacyCalls As New List(Of String)
+            Dim legacy As Func(Of String, Boolean, Integer?) =
+                Function(request, halt)
+                    legacyCalls.Add(request)
+                    Return If(halt, CType(0, Integer?), CType(127, Integer?))
+                End Function
+            Check(ShutdownService.RunLegacyOpnsense(legacy, CancellationToken.None) AndAlso
+                  legacyCalls.SequenceEqual({"8", "/usr/local/etc/rc.halt"}), "legacy ProtectLi command order")
+            Check(Not ShutdownService.RunLegacyOpnsense(Function(request, halt) Nothing, CancellationToken.None),
+                  "missing halt exit status is not acknowledgement")
+            Dim legacyDenied = False
+            Try
+                ShutdownService.RunLegacyOpnsense(Function(request, halt) If(halt, 1, 0), CancellationToken.None)
+            Catch ex As Exception
+                legacyDenied = True
+            End Try
+            Check(legacyDenied, "explicit halt rejection is not success")
             CheckProgress(deb, router, local)
             CheckParallelAsync(deb, nas, router, local).GetAwaiter().GetResult()
 

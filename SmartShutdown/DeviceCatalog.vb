@@ -20,12 +20,12 @@ Friend Module DeviceCatalog
     Friend Const Asustor As String = "asustor-adm"
     ' Keep the normal OS shutdown path; never force power-off or retry an uncertain request.
     Friend Const AdmPowerOff As String = "uid=$(id -u) || exit 1; if [ ""$uid"" = 0 ]; then exec /sbin/poweroff; else exec sudo -n /sbin/poweroff; fi"
-    Friend Const OpnsensePowerOff As String = "/sbin/shutdown -p now"
+    Friend Const OpnsensePowerOff As String = "/usr/local/etc/rc.halt"
     Friend Const Windows As String = "windows-local"
 
     Friend ReadOnly Profiles As IReadOnlyList(Of DeviceProfile) = Array.AsReadOnly({
         New DeviceProfile(Debian, "Debian · SSH", "poweroff"),
-        New DeviceProfile(Opnsense, "OPNsense · SSH", OpnsensePowerOff),
+        New DeviceProfile(Opnsense, "OPNsense · SSH", "8", OpnsensePowerOff),
         New DeviceProfile(Asustor, "ASUSTOR ADM · SSH", AdmPowerOff),
         New DeviceProfile(Windows, L10n.T("Windows · Questo PC", "Windows · This PC"))
     })

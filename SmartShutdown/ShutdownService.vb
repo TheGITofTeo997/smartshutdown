@@ -45,8 +45,8 @@ Friend NotInheritable Class ShutdownService
             Return False
         End If
         Try
-            Await Task.Run(
-                Sub()
+            Dim acknowledged = Await Task.Run(
+                Function() As Boolean
                     token.ThrowIfCancellationRequested()
                     Dim passwords = SettingsStore.UnprotectPasswords(device)
                     Try
@@ -58,7 +58,7 @@ Friend NotInheritable Class ShutdownService
                                       key As PrivateKeyFile = If(String.IsNullOrEmpty(secret.Passphrase),
                                                                 New PrivateKeyFile(keyStream),
                                                                 New PrivateKeyFile(keyStream, secret.Passphrase))
-                                    ExecuteRemote(device, profile, New PrivateKeyAuthenticationMethod(device.UserName, key), passwords.SudoPassword, token)
+                                    Return ExecuteRemote(device, profile, New PrivateKeyAuthenticationMethod(device.UserName, key), passwords.SudoPassword, token)
                                 End Using
                             Finally
                                 CryptographicOperations.ZeroMemory(secret.PrivateKey)
@@ -66,7 +66,7 @@ Friend NotInheritable Class ShutdownService
                             End Try
                         ElseIf Not String.IsNullOrEmpty(passwords.SshPassword) Then
                             Using auth As New PasswordAuthenticationMethod(device.UserName, passwords.SshPassword)
-                                ExecuteRemote(device, profile, auth, passwords.SudoPassword, token)
+                                Return ExecuteRemote(device, profile, auth, passwords.SudoPassword, token)
                             End Using
                         Else
                             Throw New RemoteShutdownException(L10n.T("Nessuna chiave o password SSH configurata.", "No SSH key or SSH password configured."))
@@ -75,9 +75,10 @@ Friend NotInheritable Class ShutdownService
                         passwords.SshPassword = ""
                         passwords.SudoPassword = ""
                     End Try
-                End Sub, token)
+                End Function, token)
             token.ThrowIfCancellationRequested()
-            Return Await WaitForDeviceShutdownAsync(device, token)
+            Dim unreachable = Await WaitForDeviceShutdownAsync(device, token, acknowledged)
+            Return acknowledged AndAlso unreachable
         Catch ex As OperationCanceledException
             _log(L10n.T($"{device.DisplayName}: operazione annullata; un comando già inviato non può essere ritirato.", $"{device.DisplayName}: cancelled; a command already sent cannot be withdrawn."), LogLevel.Warning)
         Catch ex As RemoteShutdownException
@@ -91,8 +92,8 @@ Friend NotInheritable Class ShutdownService
         Return False
     End Function
 
-    Private Sub ExecuteRemote(device As DeviceDefinition, profile As DeviceProfile, authentication As AuthenticationMethod,
-                              sudoPassword As String, token As CancellationToken)
+    Private Function ExecuteRemote(device As DeviceDefinition, profile As DeviceProfile, authentication As AuthenticationMethod,
+                                   sudoPassword As String, token As CancellationToken) As Boolean
         Dim info As New ConnectionInfo(device.Host, device.Port, device.UserName, authentication) With {
             .Timeout = TimeSpan.FromSeconds(10)
         }
@@ -112,26 +113,50 @@ Friend NotInheritable Class ShutdownService
             End Try
             token.ThrowIfCancellationRequested()
             If Not String.IsNullOrEmpty(sudoPassword) Then
-                ExecutePrivilegedShutdown(client, profile.Id, sudoPassword, token)
-                Return
+                Return ExecutePrivilegedShutdown(client, profile.Id, sudoPassword, token)
             End If
-
+            If profile.Id = DeviceCatalog.Opnsense Then Return ExecuteLegacyOpnsense(client, token)
             For Each request In profile.Commands
                 token.ThrowIfCancellationRequested()
-                Dim wireCommand = If(profile.Id = DeviceCatalog.Opnsense, request & " </dev/null >/dev/null 2>&1", request)
-                Using command = client.CreateCommand(wireCommand)
+                Using command = client.CreateCommand(request)
                     command.CommandTimeout = TimeSpan.FromSeconds(15)
-                    Try
-                        command.ExecuteAsync(token).GetAwaiter().GetResult()
-                    Catch ex As Renci.SshNet.Common.SshConnectionException When _
-                        profile.Id = DeviceCatalog.Opnsense AndAlso command.ExitStatus.GetValueOrDefault(-1) = 0
-                        ' The authenticated server already acknowledged the native request.
-                    End Try
+                    command.ExecuteAsync(token).GetAwaiter().GetResult()
                     If command.ExitStatus.GetValueOrDefault(-1) <> 0 Then Throw ShutdownNotAcknowledged()
                 End Using
             Next
+            Return True
         End Using
-    End Sub
+    End Function
+
+    Private Shared Function ExecuteLegacyOpnsense(client As SshClient, token As CancellationToken) As Boolean
+        Return RunLegacyOpnsense(
+            Function(request, isHalt)
+                Using command = client.CreateCommand(request)
+                    command.CommandTimeout = TimeSpan.FromSeconds(15)
+                    Dim execution = command.ExecuteAsync(token)
+                    Try
+                        execution.GetAwaiter().GetResult()
+                    Catch ex As Renci.SshNet.Common.SshConnectionException When isHalt
+                        ' A disconnect during halt is not an acknowledgement.
+                    Catch ex As Renci.SshNet.Common.SshOperationTimeoutException When isHalt
+                        ' Verify reachability, but do not assume success.
+                    End Try
+                    token.ThrowIfCancellationRequested()
+                    If command.ExitSignal IsNot Nothing Then Throw ShutdownNotAcknowledged()
+                    Return command.ExitStatus
+                End Using
+            End Function, token)
+    End Function
+
+    Friend Shared Function RunLegacyOpnsense(execute As Func(Of String, Boolean, Integer?), token As CancellationToken) As Boolean
+        token.ThrowIfCancellationRequested()
+        ' Original ProtectLi sends two SSH exec requests. A shell can reject the menu token.
+        execute("8", False)
+        token.ThrowIfCancellationRequested()
+        Dim result = execute(DeviceCatalog.OpnsensePowerOff, True)
+        If result.HasValue AndAlso result.Value <> 0 Then Throw ShutdownNotAcknowledged()
+        Return result.HasValue
+    End Function
 
     Friend Shared Function PrivilegedShutdownCommand(profileId As String) As String
         Select Case profileId
@@ -144,7 +169,7 @@ Friend NotInheritable Class ShutdownService
         End Select
     End Function
 
-    Private Shared Sub ExecutePrivilegedShutdown(client As SshClient, profileId As String, password As String, token As CancellationToken)
+    Private Shared Function ExecutePrivilegedShutdown(client As SshClient, profileId As String, password As String, token As CancellationToken) As Boolean
         Dim powerOff = PrivilegedShutdownCommand(profileId)
         If powerOff Is Nothing Then Throw ShutdownNotAcknowledged()
 
@@ -160,12 +185,13 @@ Friend NotInheritable Class ShutdownService
         End Using
         token.ThrowIfCancellationRequested()
         If uid = 0UI Then
-            Using direct = client.CreateCommand(If(profileId = DeviceCatalog.Opnsense, powerOff & " </dev/null >/dev/null 2>&1", powerOff))
+            If profileId = DeviceCatalog.Opnsense Then Return ExecuteLegacyOpnsense(client, token)
+            Using direct = client.CreateCommand(powerOff)
                 direct.CommandTimeout = TimeSpan.FromSeconds(15)
                 direct.ExecuteAsync(token).GetAwaiter().GetResult()
                 If direct.ExitStatus.GetValueOrDefault(-1) <> 0 Then Throw ShutdownNotAcknowledged()
             End Using
-            Return
+            Return True
         End If
 
         If password.IndexOfAny({ChrW(0), ChrW(10), ChrW(13)}) >= 0 Then
@@ -214,7 +240,8 @@ Friend NotInheritable Class ShutdownService
                                                          "Shutdown through sudo was not confirmed. Check the password and permissions; no retry is attempted."))
             End If
         End Using
-    End Sub
+        Return True
+    End Function
 
     Friend Shared Function ReadSudoPrompt(errorStream As Stream, marker As String) As Boolean
         Dim expected = System.Text.Encoding.ASCII.GetBytes(marker)
@@ -268,7 +295,7 @@ Friend NotInheritable Class ShutdownService
         End Try
     End Function
 
-    Private Async Function WaitForDeviceShutdownAsync(device As DeviceDefinition, token As CancellationToken) As Task(Of Boolean)
+    Private Async Function WaitForDeviceShutdownAsync(device As DeviceDefinition, token As CancellationToken, acknowledged As Boolean) As Task(Of Boolean)
         Dim consecutive = 0
         For probe = 1 To 24
             token.ThrowIfCancellationRequested()
@@ -277,6 +304,11 @@ Friend NotInheritable Class ShutdownService
             Else
                 consecutive += 1
                 If consecutive >= 2 Then
+                    If Not acknowledged Then
+                        _log(L10n.T($"{device.DisplayName}: non raggiungibile, ma OPNsense non ha confermato il comando. Questo PC non verrà spento.",
+                                    $"{device.DisplayName}: unreachable, but OPNsense did not acknowledge the command. This PC will not shut down."), LogLevel.Warning)
+                        Return True
+                    End If
                     _log(L10n.T($"{device.DisplayName}: comando accettato; nessuna risposta a due controlli di raggiungibilità.", $"{device.DisplayName}: shutdown accepted; no response to two reachability checks."), LogLevel.Success)
                     Return True
                 End If
