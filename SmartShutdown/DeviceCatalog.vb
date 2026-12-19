@@ -21,11 +21,16 @@ Friend Module DeviceCatalog
     ' Keep the normal OS shutdown path; never force power-off or retry an uncertain request.
     Friend Const AdmPowerOff As String = "uid=$(id -u) || exit 1; if [ ""$uid"" = 0 ]; then exec /sbin/poweroff; else exec sudo -n /sbin/poweroff; fi"
     Friend Const OpnsensePowerOff As String = "/usr/local/etc/rc.halt"
+    ' Keep the native hooks, but allow sshd to report the detached launch before they run.
+    ' A failed launch is never retried as an immediate halt.
+    Friend Const OpnsenseScheduledPowerOff As String =
+        "/bin/sh -c 'test ""$(/usr/bin/id -u)"" = 0 && test -x " & OpnsensePowerOff &
+        " && exec /usr/sbin/daemon -f /bin/sh -c ""/bin/sleep 5 && exec " & OpnsensePowerOff & """'"
     Friend Const Windows As String = "windows-local"
 
     Friend ReadOnly Profiles As IReadOnlyList(Of DeviceProfile) = Array.AsReadOnly({
         New DeviceProfile(Debian, "Debian · SSH", "poweroff"),
-        New DeviceProfile(Opnsense, "OPNsense · SSH", "8", OpnsensePowerOff),
+        New DeviceProfile(Opnsense, "OPNsense · SSH", "8", OpnsenseScheduledPowerOff),
         New DeviceProfile(Asustor, "ASUSTOR ADM · SSH", AdmPowerOff),
         New DeviceProfile(Windows, L10n.T("Windows · Questo PC", "Windows · This PC"))
     })

@@ -22,7 +22,7 @@ Friend Module SelfTest
             Dim router As New DeviceDefinition With {.DisplayName = "Test OPNsense", .ProfileId = DeviceCatalog.Opnsense, .Host = "192.0.2.2",
                                                      .UserName = "tester"}
             Check(FindProfile(deb.ProfileId).Commands.SequenceEqual({"poweroff"}), "Debian procedure")
-            Check(FindProfile(router.ProfileId).Commands.SequenceEqual({"8", "/usr/local/etc/rc.halt"}), "OPNsense procedure")
+            Check(FindProfile(router.ProfileId).Commands.SequenceEqual({"8", DeviceCatalog.OpnsenseScheduledPowerOff}), "OPNsense procedure")
             Dim nas As New DeviceDefinition With {.DisplayName = "Test NAS", .ProfileId = DeviceCatalog.Asustor,
                                                   .Host = "192.0.2.3", .UserName = "tester"}
             Dim nasCommands = FindProfile(nas.ProfileId).Commands
@@ -121,7 +121,10 @@ Friend Module SelfTest
                     Return If(halt, CType(0, Integer?), CType(127, Integer?))
                 End Function
             Check(ShutdownService.RunLegacyOpnsense(legacy, CancellationToken.None) AndAlso
-                  legacyCalls.SequenceEqual({"8", "/usr/local/etc/rc.halt"}), "legacy ProtectLi command order")
+                  legacyCalls.SequenceEqual({"8", DeviceCatalog.OpnsenseScheduledPowerOff}), "ProtectLi command order without an immediate halt")
+            Check(DeviceCatalog.OpnsenseScheduledPowerOff.Contains("test ""$(/usr/bin/id -u)"" = 0 && test -x /usr/local/etc/rc.halt") AndAlso
+                  DeviceCatalog.OpnsenseScheduledPowerOff.Contains("/usr/sbin/daemon -f /bin/sh -c ""/bin/sleep 5 && exec /usr/local/etc/rc.halt"""),
+                  "root and executable checks before detached delayed native halt")
             Check(Not ShutdownService.RunLegacyOpnsense(Function(request, halt) Nothing, CancellationToken.None),
                   "missing halt exit status is not acknowledgement")
             Dim legacyDenied = False

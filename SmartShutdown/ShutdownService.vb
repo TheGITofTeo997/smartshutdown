@@ -153,7 +153,7 @@ Friend NotInheritable Class ShutdownService
         ' Original ProtectLi sends two SSH exec requests. A shell can reject the menu token.
         execute("8", False)
         token.ThrowIfCancellationRequested()
-        Dim result = execute(DeviceCatalog.OpnsensePowerOff, True)
+        Dim result = execute(DeviceCatalog.OpnsenseScheduledPowerOff, True)
         If result.HasValue AndAlso result.Value <> 0 Then Throw ShutdownNotAcknowledged()
         Return result.HasValue
     End Function

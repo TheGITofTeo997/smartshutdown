@@ -35,7 +35,7 @@ At startup, SmartShutdown checks this repository for a newer stable release. You
 | Profile | Where it runs | What it does |
 | --- | --- | --- |
 | Debian | Remote, over SSH | Requests a graceful system power-off. |
-| OPNsense | Remote, over SSH | Original ProtectLi preset: 8, then /usr/local/etc/rc.halt. For non-root sudo, allow only the exact halt command. If the SSH session closes without acknowledgement, This PC stays on. |
+| OPNsense | Remote, over SSH | ProtectLi preset: on root SSH sessions, the built-in /usr/local/etc/rc.halt is launched through FreeBSD daemon with a five-second delay so SSH can acknowledge the launch. For non-root sudo, allow only the exact halt command. This PC stays on if acknowledgement or reachability checks fail. |
 | ASUSTOR ADM | Remote, over SSH | Requests normal power-off with `/sbin/poweroff`; non-root accounts need sudo permission for `/sbin/poweroff`. |
 | Windows (This PC) | Local | Shuts down the Windows PC running SmartShutdown. |
 
